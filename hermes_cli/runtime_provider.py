@@ -1262,6 +1262,7 @@ def _raise_if_local_alias_missing_endpoint(requested_provider: str, explicit_bas
     alias's own server. ``llamacpp`` fails fast on its own managed-server rung."""
     requested_norm = (requested_provider or "").strip().lower()
     if (requested_norm in ("", "custom") or requested_norm in _LLAMACPP_ALIASES
+            or requested_norm in ("litert", "litert-lm", "litertlm")
             or not _resolves_to_custom(requested_norm)):
         return
     if str(explicit_base_url or "").strip() or get_secret_str("CUSTOM_BASE_URL", "").strip():

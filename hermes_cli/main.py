@@ -574,6 +574,7 @@ from hermes_cli.model_setup_flows import (
     _profile_model_setup_flow,
 )
 from hermes_cli.model_setup_flows_local import _model_flow_local
+from hermes_cli.model_setup_flows_litert import _model_flow_litert
 logger = logging.getLogger(__name__)
 from hermes_cli.main_agent_cmds import (
     cmd_acp,
@@ -1597,6 +1598,7 @@ _PROVIDER_MODEL_FLOWS = {
     "minimax-oauth": lambda c, m, a: _model_flow_minimax_oauth(c, m, args=a),
     "custom": lambda c, m, a: _model_flow_custom(c),
     "llamacpp": lambda c, m, a: _model_flow_local(c, m),
+    "litert": lambda c, m, a: _model_flow_litert(c, m),
     "anthropic": lambda c, m, a: _model_flow_anthropic(c, m),
     "kimi-coding": lambda c, m, a: _model_flow_kimi(c, m),
     "stepfun": lambda c, m, a: _model_flow_stepfun(c, m),

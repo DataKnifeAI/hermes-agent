@@ -631,6 +631,8 @@ def _lossy_alias_registry_pdef(raw: str, canonical: str) -> Optional[ProviderDef
 # made the row's own id unresolvable.
 LLAMACPP_PROVIDER_ID = "llamacpp"
 LLAMACPP_ALIASES: tuple[str, ...] = (LLAMACPP_PROVIDER_ID, "llama.cpp", "llama-cpp")
+LITERT_PROVIDER_ID = "litert"
+LITERT_ALIASES: tuple[str, ...] = (LITERT_PROVIDER_ID, "litert-lm", "litertlm")
 
 
 def _has_staged_local_models() -> bool:
@@ -660,6 +662,35 @@ def _llamacpp_pdef() -> Optional[ProviderDef]:
         return None
     return ProviderDef(id=LLAMACPP_PROVIDER_ID, name="Local", transport="openai_chat", api_key_env_vars=(),
                        base_url=(endpoint or {}).get("base_url", ""), source="local-runtime")
+
+
+def _has_staged_litert_models() -> bool:
+    try:
+        from hermes_cli.litert_runtime.catalog import staged_model_ids
+        return bool(staged_model_ids())
+    except Exception:
+        return False
+
+
+def _litert_pdef() -> Optional[ProviderDef]:
+    """Admit ``litert`` when the managed serve is up or a ``.litertlm`` is staged."""
+    try:
+        from hermes_cli.config import load_config_readonly
+        from hermes_cli.litert_runtime.endpoint import resolve_litert_endpoint
+        endpoint = resolve_litert_endpoint(config=load_config_readonly())
+    except Exception:
+        endpoint = None
+    if not endpoint and not _has_staged_litert_models():
+        try:
+            from hermes_cli.config import load_config_readonly
+            enabled = bool(((load_config_readonly().get("local_runtime") or {}).get("litert") or {}).get("enabled"))
+        except Exception:
+            enabled = False
+        if not enabled:
+            return None
+    base_url = endpoint.base_url if endpoint else ""
+    return ProviderDef(id=LITERT_PROVIDER_ID, name="Local NVIDIA (LiteRT-LM)", transport="openai_chat",
+                       api_key_env_vars=(), base_url=base_url, source="litert-runtime")
 
 
 def resolve_provider_full(name: str, user_providers: Optional[dict[str, Any]] = None,
@@ -696,6 +727,10 @@ def resolve_provider_full(name: str, user_providers: Optional[dict[str, Any]] = 
         return custom_pdef
     if raw in LLAMACPP_ALIASES:
         pdef = _llamacpp_pdef()
+        if pdef is not None:
+            return pdef
+    if raw in LITERT_ALIASES:
+        pdef = _litert_pdef()
         if pdef is not None:
             return pdef
     try:

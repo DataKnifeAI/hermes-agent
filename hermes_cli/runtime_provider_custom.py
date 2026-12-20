@@ -20,6 +20,7 @@ from utils import base_url_hostname
 logger = logging.getLogger("hermes_cli.runtime_provider")
 
 _LLAMACPP_ALIASES = ("llamacpp", "llama.cpp", "llama-cpp")
+_LITERT_ALIASES = ("litert", "litert-lm", "litertlm")
 
 
 def _rp():
@@ -945,6 +946,36 @@ def _resolve_llamacpp_runtime(requested_provider: str, explicit_api_key: Optiona
                                        "another model with /model.")
 
 
+def _resolve_litert_runtime(requested_provider: str, explicit_api_key: Optional[str]) -> dict[str, Any]:
+    """Managed LiteRT-LM runtime. No server → typed error (do not fall through to OpenRouter)."""
+    rp = _rp()
+    try:
+        from hermes_cli.litert_runtime.endpoint import resolve_litert_endpoint
+        endpoint = resolve_litert_endpoint(config=rp.load_config())
+    except Exception:
+        endpoint = None
+    if endpoint:
+        return rp._runtime(
+            "custom", "chat_completions", endpoint.base_url,
+            (explicit_api_key or "").strip() or endpoint.api_key or "no-key-required",
+            source="litert-runtime", requested_provider=requested_provider,
+        )
+    try:
+        enabled = bool(((rp.load_config().get("local_runtime") or {}).get("litert") or {}).get("enabled"))
+    except Exception:
+        enabled = False
+    if enabled:
+        raise LocalRuntimeUnavailableError(
+            "The LiteRT-LM server isn't running. It may still be starting — try again in a moment, "
+            "or run `hermes litert start`.",
+            retryable=True,
+        )
+    raise LocalRuntimeUnavailableError(
+        "The LiteRT-LM server is turned off. Start it with `hermes litert use` or "
+        "`hermes model` → Local NVIDIA (LiteRT-LM), or switch to another model with /model."
+    )
+
+
 def _custom_runtime(rp, base_url: str, api_key: Any, api_mode: Optional[str], **extra: Any) -> dict[str, Any]:
     """``custom`` runtime dict with URL-detected api_mode fallback and the no-auth placeholder."""
     return rp._runtime("custom", api_mode or rp._detect_api_mode_for_url(base_url) or "chat_completions", base_url,
@@ -1041,6 +1072,10 @@ def _resolve_named_custom_runtime(*, requested_provider: str, explicit_api_key: 
         custom_provider = rp._get_named_custom_provider(requested_provider)
         if not custom_provider:
             return _resolve_llamacpp_runtime(requested_provider, explicit_api_key)
+    if requested_norm in _LITERT_ALIASES and not explicit_base_url:
+        custom_provider = rp._get_named_custom_provider(requested_provider)
+        if not custom_provider:
+            return _resolve_litert_runtime(requested_provider, explicit_api_key)
     if requested_norm and requested_norm != "custom" and rp._resolves_to_custom(requested_norm):
         requested_norm = "custom"
     if requested_norm == "custom" and explicit_base_url:
