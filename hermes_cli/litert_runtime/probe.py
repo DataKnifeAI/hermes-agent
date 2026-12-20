@@ -90,6 +90,11 @@ def host_supported() -> tuple[bool, str]:
     )
 
 
+def nvidia_driver_present() -> bool:
+    """True when ``nvidia-smi`` is on PATH. Does not run it (picker-safe)."""
+    return shutil.which("nvidia-smi") is not None
+
+
 def probe_nvidia(*, nvidia_smi: str | None = None) -> Probe:
     """Return whether this machine can run the managed NVIDIA LiteRT engine."""
     ok_host, host_label = host_supported()
