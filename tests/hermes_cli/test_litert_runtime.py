@@ -88,7 +88,11 @@ def test_serve_argv_is_loopback_npu_and_private_port():
     assert any(part.startswith("--preload_model=") for part in cmd)
     assert "8000" not in " ".join(cmd)
     assert "1449" not in " ".join(cmd)
+    assert "--backend=cpu" not in cmd
     assert PACKAGES == ("litert-lm-nightly", "ai-edge-litert-sdk-nvidia-nightly")
+    forced = serve_argv(Path("/tmp/litert-lm"), backend="cpu")
+    assert "--backend=npu" in forced
+    assert "--backend=cpu" not in forced
 
 
 def test_listen_port_reads_nested_config():
@@ -123,6 +127,10 @@ def test_staged_file_injects_picker_row(hermes_root, monkeypatch):
     from hermes_cli.inventory import ConfigContext, inject_litert_runtime_row
     from hermes_cli.litert_runtime.paths import models_dir
 
+    monkeypatch.setattr(
+        "hermes_cli.litert_runtime.probe.nvidia_driver_present",
+        lambda: True,
+    )
     dest = models_dir()
     dest.mkdir(parents=True)
     (dest / "qwen4-35b-a3b.litertlm").write_bytes(b"fake")
@@ -135,6 +143,33 @@ def test_staged_file_injects_picker_row(hermes_root, monkeypatch):
     assert litert["slug"] == "litert"
     assert "qwen4-35b-a3b-q4" in litert["models"]
     assert rows[-1]["slug"] == "litert"
+
+
+def test_cpu_host_does_not_get_litert_picker(hermes_root, monkeypatch):
+    from hermes_cli.inventory import ConfigContext, inject_litert_runtime_row
+    from hermes_cli.litert_runtime.paths import models_dir
+    from hermes_cli.litert_runtime.probe import Probe
+    from hermes_cli.model_setup_flows_litert import litert_available
+
+    monkeypatch.setattr(
+        "hermes_cli.litert_runtime.probe.nvidia_driver_present",
+        lambda: False,
+    )
+    monkeypatch.setattr(
+        "hermes_cli.model_setup_flows_litert.probe_nvidia",
+        lambda: Probe(ok=False, reason="nvidia-smi not found"),
+    )
+    dest = models_dir()
+    dest.mkdir(parents=True)
+    (dest / "qwen4-35b-a3b.litertlm").write_bytes(b"fake")
+    ctx = ConfigContext(
+        current_provider="openrouter", current_model="x", current_base_url="",
+        user_providers={}, custom_providers=[],
+    )
+    rows, litert = inject_litert_runtime_row([], ctx)
+    assert litert is None
+    assert rows == []
+    assert litert_available() is False
 
 
 def test_resolve_litert_fails_typed_when_down(monkeypatch):

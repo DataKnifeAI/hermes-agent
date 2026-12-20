@@ -34,13 +34,14 @@ def write_last_error(message: str) -> None:
 
 
 def write_serve_config(*, backend: str = NVIDIA_BACKEND, model_id: str = "") -> Path:
-    """Minimal config so ``litert-lm serve`` uses TensorRT-RTX (``npu``), not WebGPU."""
-    payload: dict = {"default": {"backend": backend}}
+    """Minimal config so ``litert-lm serve`` uses TensorRT-RTX (``npu``), not WebGPU/CPU."""
+    del backend  # GPU-only; CPU LiteRT is a later PR
+    payload: dict = {"default": {"backend": NVIDIA_BACKEND}}
     entry = entry_for(model_id) if model_id else None
     if entry:
         payload["models"] = {
             entry["id"]: {
-                "backend": backend,
+                "backend": NVIDIA_BACKEND,
                 "model_path": str(model_file(entry["id"])),
             }
         }
@@ -55,7 +56,8 @@ def serve_argv(
     config_path: Path | None = None, backend: str = NVIDIA_BACKEND,
     model_path: Path | None = None,
 ) -> list[str]:
-    cmd = [str(exe), "serve", f"--host={host}", f"--port={int(port)}", f"--backend={backend}"]
+    del backend  # GPU-only; CPU LiteRT is a later PR
+    cmd = [str(exe), "serve", f"--host={host}", f"--port={int(port)}", f"--backend={NVIDIA_BACKEND}"]
     if config_path is not None:
         cmd.append(f"--config={config_path}")
     if model_path is not None:

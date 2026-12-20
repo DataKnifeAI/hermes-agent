@@ -1221,8 +1221,13 @@ def inject_local_runtime_row(rows: list[dict], ctx: ConfigContext) -> tuple[list
 
 
 def inject_litert_runtime_row(rows: list[dict], ctx: ConfigContext) -> tuple[list[dict], dict | None]:
-    """Add the managed LiteRT-LM row when a ``.litertlm`` is staged (offline-first)."""
+    """Add the managed LiteRT-LM row when a ``.litertlm`` is staged on an RTX 30+ GPU."""
     if _litert_runtime_excluded(ctx):
+        return rows, None
+    from hermes_cli.litert_runtime.probe import host_supported, nvidia_driver_present
+
+    ok_host, _reason = host_supported()
+    if not ok_host or not nvidia_driver_present():
         return rows, None
     litert_row = _litert_runtime_row(ctx)
     if litert_row is None:

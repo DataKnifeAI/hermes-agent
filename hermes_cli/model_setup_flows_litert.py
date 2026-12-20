@@ -12,11 +12,8 @@ from hermes_cli.litert_runtime.probe import probe_nvidia
 
 
 def litert_available() -> bool:
-    """True on Linux x86_64 / Windows x64 even before nvidia-smi, so the row can explain a miss."""
-    from hermes_cli.litert_runtime.probe import host_supported
-
-    ok, _reason = host_supported()
-    return ok
+    """True only when this machine has an RTX 30+ NVIDIA GPU. CPU LiteRT is a later PR."""
+    return probe_nvidia().ok
 
 
 def _model_flow_litert(config, current_model=""):
