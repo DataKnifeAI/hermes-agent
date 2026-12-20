@@ -82,18 +82,17 @@ def test_serve_argv_is_loopback_npu_and_private_port():
     )
     assert cmd[0].endswith("litert-lm")
     assert cmd[1] == "serve"
-    assert "--backend=npu" in cmd
     assert NVIDIA_BACKEND == "npu"
     assert "--host=127.0.0.1" in cmd
     assert "--port=18437" in cmd
-    assert any(part.startswith("--preload_model=") for part in cmd)
+    assert any(part.startswith("--config=") for part in cmd)
+    assert not any(part.startswith("--backend") for part in cmd)
+    assert not any(part.startswith("--preload_model") for part in cmd)
     assert "8000" not in " ".join(cmd)
     assert "1449" not in " ".join(cmd)
-    assert "--backend=cpu" not in cmd
     assert PACKAGES == ("litert-lm-nightly", "ai-edge-litert-sdk-nvidia-nightly")
     forced = serve_argv(Path("/tmp/litert-lm"), backend="cpu")
-    assert "--backend=npu" in forced
-    assert "--backend=cpu" not in forced
+    assert not any(part.startswith("--backend") for part in forced)
 
 
 def test_listen_port_reads_nested_config():

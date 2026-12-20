@@ -34,17 +34,16 @@ def write_last_error(message: str) -> None:
 
 
 def write_serve_config(*, backend: str = NVIDIA_BACKEND, model_id: str = "") -> Path:
-    """Minimal config so ``litert-lm serve`` uses TensorRT-RTX (``npu``), not WebGPU/CPU."""
+    """Config for ``litert-lm serve``: TensorRT-RTX (``npu``), not WebGPU/CPU.
+
+    Nightly ``serve`` has no ``--backend`` / ``--preload_model`` flags; backend
+    comes from this file. Extra keys such as ``model_path`` are not in the
+    CLI schema.
+    """
     del backend  # GPU-only; CPU LiteRT is a later PR
     payload: dict = {"default": {"backend": NVIDIA_BACKEND}}
-    entry = entry_for(model_id) if model_id else None
-    if entry:
-        payload["models"] = {
-            entry["id"]: {
-                "backend": NVIDIA_BACKEND,
-                "model_path": str(model_file(entry["id"])),
-            }
-        }
+    if model_id:
+        payload["models"] = {str(model_id): {"backend": NVIDIA_BACKEND}}
     path = serve_config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
@@ -56,12 +55,10 @@ def serve_argv(
     config_path: Path | None = None, backend: str = NVIDIA_BACKEND,
     model_path: Path | None = None,
 ) -> list[str]:
-    del backend  # GPU-only; CPU LiteRT is a later PR
-    cmd = [str(exe), "serve", f"--host={host}", f"--port={int(port)}", f"--backend={NVIDIA_BACKEND}"]
+    del backend, model_path  # GPU-only via config; nightly serve has no --backend
+    cmd = [str(exe), "serve", f"--host={host}", f"--port={int(port)}"]
     if config_path is not None:
         cmd.append(f"--config={config_path}")
-    if model_path is not None:
-        cmd.append(f"--preload_model={model_path}")
     return cmd
 
 
