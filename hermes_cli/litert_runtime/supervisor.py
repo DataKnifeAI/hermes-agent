@@ -205,9 +205,12 @@ class LitertSupervisor:
         log_path = server_log_path()
         log_path.parent.mkdir(parents=True, exist_ok=True)
         self._log_handle = log_path.open("ab")
+        # Detach: ``hermes litert start`` is one-shot. owned=True would SIGTERM
+        # the server when this CLI process exits (llama.cpp keeps owned=True
+        # because the gateway process stays alive).
         self.proc, self._job = spawn_server(
-            cmd, owned=True, stdout=self._log_handle, stderr=subprocess.STDOUT,
-            cwd=str(runtimes_root()), env=child_env(),
+            cmd, owned=False, stdout=self._log_handle, stderr=subprocess.STDOUT,
+            cwd=str(runtimes_root()), env=child_env(), start_new_session=True,
         )
         logger.info("litert-lm serve spawned pid=%s port=%s", self.proc.pid, self.port)
         self._write_state()
