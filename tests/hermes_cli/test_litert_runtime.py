@@ -46,6 +46,7 @@ def test_catalog_recommends_q4_on_24gb_q3_on_16gb():
     ids = [row["id"] for row in catalog_models()]
     assert ids == ["qwen4-35b-a3b-q4", "qwen4-35b-a3b-q3", "qwen4-35b-a3b-q2"]
     assert recommend_model(24)["id"] == "qwen4-35b-a3b-q4"
+    assert recommend_model(23.9)["id"] == "qwen4-35b-a3b-q4"
     assert recommend_model(16)["id"] == "qwen4-35b-a3b-q3"
     assert recommend_model(12)["id"] == "qwen4-35b-a3b-q2"
     assert recommend_model(8) is None

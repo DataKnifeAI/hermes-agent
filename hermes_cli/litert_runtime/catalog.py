@@ -30,9 +30,10 @@ def entry_for(model_id: str) -> dict[str, Any] | None:
 def recommend_model(vram_gb: float) -> dict[str, Any] | None:
     """Pick the highest-quality Qwen4 file that fits *vram_gb*.
 
-    Q4 is the 24 GB published path; Q3 is the safer 16 GB default.
+    Q4 is the 24 GB published path (a 4090 reports ~24564 MiB ≈ 23.99 GiB).
+    Q3 is the safer 16 GB default.
     """
-    if vram_gb >= 24:
+    if vram_gb >= 23.5:
         return entry_for("qwen4-35b-a3b-q4")
     if vram_gb >= 16:
         return entry_for("qwen4-35b-a3b-q3")
