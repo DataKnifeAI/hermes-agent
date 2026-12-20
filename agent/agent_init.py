@@ -1914,6 +1914,8 @@ def _enforce_minimum_context(agent):
     )
     if not (_ctx and _ctx < MINIMUM_CONTEXT_LENGTH):
         return
+    if _allow_lmstudio_explicit_below_floor:
+        return
     if _managed_vllm_endpoint_label(getattr(agent, "base_url", "") or ""):
         logger.info(
             "Managed vLLM model %s reports native context %s "
@@ -1921,30 +1923,13 @@ def _enforce_minimum_context(agent):
             getattr(agent, "model", ""), f"{_ctx:,}",
         )
         return
-    if _allow_lmstudio_explicit_below_floor:
-        return
-    floor_k = MINIMUM_CONTEXT_LENGTH // 1000
-    if is_local_server(agent.base_url, agent.provider):
-        # Any OpenAI-compatible local server (llama.cpp, vLLM, Ollama, ...) — the window is the
-        # server's runtime setting, not the model's; never assume Ollama here (#87075).
-        remedy = (
-            f"Your local server is serving a {_ctx:,}-token window.  Start it with at least "
-            f"{floor_k}K context (llama.cpp: -c {MINIMUM_CONTEXT_LENGTH}; vLLM: --max-model-len; "
-            f"Ollama: OLLAMA_CONTEXT_LENGTH={MINIMUM_CONTEXT_LENGTH} or a Modelfile num_ctx), "
-            f"or set model.ollama_num_ctx in config.yaml to the window it really serves "
-            f"(at least {floor_k}K)."
-        )
-    else:
-        remedy = (
-            f"Choose a model with at least {floor_k}K context.  If your server "
-            f"reports a window smaller than the model's true window, set "
-            f"model.context_length in config.yaml to the real value "
-            f"(this must be at least {floor_k}K)."
-        )
+    from agent.model_metadata import is_local_endpoint
+
     raise ValueError(
-        f"Model {agent.model} has a context window of {_ctx:,} tokens, "
-        f"which is below the minimum {MINIMUM_CONTEXT_LENGTH:,} required "
-        f"by Hermes Agent.  {remedy}"
+        _below_minimum_context_error(
+            agent.model, _ctx,
+            native_reported=is_local_endpoint(getattr(agent, "base_url", "") or ""),
+        )
     )
 
 

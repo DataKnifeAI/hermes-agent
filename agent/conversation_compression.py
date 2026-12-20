@@ -2031,19 +2031,23 @@ def check_compression_model_feasibility(agent: Any) -> None:
             _aux_cfg_provider if _aux_cfg_provider and _aux_cfg_provider != "auto" else getattr(agent, "provider", "")
         )
         _aux_cfg_ctx = _configured_compression_context_length(agent)
+        reported = get_model_context_length(
+            aux_model, base_url=aux_base_url, api_key=aux_api_key, config_context_length=_aux_cfg_ctx,
+            provider=_aux_provider, custom_providers=_configured_custom_providers(agent),
+        )
         if _aux_cfg_ctx is None and _aux_inherits_main_route(agent, aux_model, aux_base_url):
             # Same model on the same route: reuse the main model's already-resolved window (which honours
             # model.context_length / provider pins). Re-resolving from scratch lost the pin and auto-lowered
             # the session threshold to a catch-all catalog value (#89500, #45519).
             aux_context = int(agent.context_compressor.context_length)
         else:
-            aux_context = get_model_context_length(
-                aux_model, base_url=aux_base_url, api_key=aux_api_key, config_context_length=_aux_cfg_ctx,
-                provider=_aux_provider, custom_providers=_configured_custom_providers(agent),
-            )
+            aux_context = reported
         # Aux model must meet MINIMUM_CONTEXT_LENGTH like the main model, else it cannot summarise a full window.
         # Main managed GPU 14B may init at native 40k; compression still needs >=64k.
-        if aux_context and aux_context < MINIMUM_CONTEXT_LENGTH:
+        # Use the *reported* window for that floor so a 200k compressor pin cannot hide a 40k aux.
+        floor_ctx = reported if reported else aux_context
+        if floor_ctx and floor_ctx < MINIMUM_CONTEXT_LENGTH:
+            aux_context = floor_ctx
             raise ValueError(
                 f"Auxiliary compression model {aux_model} has a context "
                 f"window of {aux_context:,} tokens, which is below the "
