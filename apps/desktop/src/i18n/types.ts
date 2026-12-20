@@ -1456,6 +1456,12 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       runtimeTitle: string
       runtimeReady: (backend: string) => string
       serverRunning: string
+      engineReady: string
+      engineStarting: string
+      engineStopped: string
+      engineFailed: string
+      engineInstalling: string
+      engineUpdating: string
       runtimeInstalled: string
       runtimeInstalledDetail: (tag: string, backend: string) => string
       installTitle: string
@@ -1466,7 +1472,26 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       hardwareTitle: string
       hardwareLoading: string
       vram: (label: string) => string
+      vramUsed: (used: string, total: string) => string
+      vramFree: (free: string) => string
+      vramEngine: (label: string) => string
+      vramOther: (label: string) => string
+      gpuDriver: (version: string) => string
+      gpuCompute: (cap: string) => string
+      modelsPath: string
+      storageUsed: (used: string, free: string) => string
+      runtimePath: string
+      engineStat: string
+      cpuCores: (n: number) => string
+      servingStat: string
+      servingReady: string
+      servingStarting: string
+      ctx64kFits: string
+      ctx64kTight: string
+      occupancyWarn: string
       ram: (label: string) => string
+      ramUsed: (used: string, total: string) => string
+      ramAvailable: (avail: string) => string
       unifiedMemory: string
       modelsTitle: string
       recommended: string
@@ -1478,6 +1503,7 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       noRecommendationAction: string
       downloaded: string
       downloadAction: (size: string) => string
+      downloadBare: string
       downloadProgress: (done: string, total: string) => string
       downloadStatusRunning: string
       downloadSpeed: (rate: string) => string
@@ -1497,6 +1523,7 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       quickstartDetailReady: (model: string) => string
       quickstartAction: string
       quickstartConfigure: string
+      recommendedSetup: string
       quickstartDoneToast: (model: string) => string
       quickstartFailed: string
       quickstartStageEngine: string
@@ -1504,6 +1531,7 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       quickstartStageFinish: string
       useAction: string
       activePill: string
+      inUsePill: string
       updateTitle: string
       updateDetail: (next: string, current: string) => string
       updateSameBuildDetail: (tag: string) => string
@@ -1538,6 +1566,8 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       pillFitsGpu: string
       pillUsesRam: string
       pillTooBig: string
+      pillInstruct: string
+      pillTools: string
       browseTitle: string
       browseHint: string
       browsePlaceholder: string
@@ -1547,9 +1577,14 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       browseRefresh: string
       browseDownloads: string
       browseLikes: string
+      released: (date: string) => string
+      downloadBytesPct: (done: string, total: string, pct: number) => string
       browseGated: string
+      browseGatedHint: string
+      downloadVerifying: string
       browseNoGguf: string
       browseFitUnknown: string
+      browseFitUnknownHint: string
       browseAlreadyDownloaded: string
       addedByYou: string
       browseDownloadStarted: string
@@ -1567,6 +1602,32 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       deleteConfirm: (model: string) => string
       deleted: (model: string) => string
       deleteFailed: string
+      engineLabel: string
+      engineLlama: string
+      engineVllm: string
+      engineVllmCpu: string
+      deviceLabel: string
+      deviceGpu: string
+      deviceCpu: string
+      vllmInstallTitle: string
+      vllmInstallDetail: string
+      vllmQuickstartGpu: (model: string) => string
+      vllmQuickstartCpu: (model: string) => string
+      vllmNotFeasible: (reason: string) => string
+      occupancyTitle: string
+      vllmCheckUpdate: string
+      vllmCheckingUpdate: string
+      vllmUpdateAvailable: (latest: string, current: string) => string
+      vllmUpToDate: (ver: string) => string
+      vllmCheckFailed: string
+      vllmBrowseHint: string
+      vllmBrowseNoHits: string
+      vllmSetFailed: string
+      vllmCachedPill: string
+      showUnfitting: string
+      hideUnfitting: string
+      showMore: string
+      showLess: string
     }
     billing: {
       perMonth: (amount: string) => string

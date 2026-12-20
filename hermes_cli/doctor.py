@@ -67,6 +67,7 @@ from hermes_cli.doctor_state import (
     _check_skills_hub,
     _check_state_db,
 )
+from hermes_cli.doctor_local import _check_managed_local_engine
 
 
 @doctor_check()
@@ -133,6 +134,7 @@ DOCTOR_CHECKS = (
     (None, _check_plugins_in_both_lists), (None, _check_shadowed_bundled_plugins),
     ('NeMo Relay Plugins', _check_relay_plugins),
     (None, _check_profiles),
+    ('Managed local engine', _check_managed_local_engine),
 )
 
 

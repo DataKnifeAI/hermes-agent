@@ -49,6 +49,7 @@ import { useI18n } from '@/i18n'
 import { contextBudgetLabel } from '@/lib/context-variant'
 import { triggerHaptic } from '@/lib/haptics'
 import { isSubmitEnter } from '@/lib/ime'
+import { isLocalProviderSlug, providerGroupLabel } from '@/lib/local-provider'
 import {
   catalogProviderMatches,
   compareCatalogProviders,
@@ -102,7 +103,6 @@ import { ModelPickerHeaderControls } from './model-picker/filter-controls'
 import { providerDisplayName } from './model-picker/filter-state'
 import { ModelCatalogFooter } from './model-picker/model-catalog-footer'
 import {
-  LOCAL_PROVIDER_SLUG,
   useCustomSlugProviders,
   useFilteredPickerProviders,
   useModelPickerFilterState,
@@ -301,7 +301,9 @@ function CatalogGroupHeading({
   provider: ModelOptionProvider
   search: string
 }) {
+  const { t } = useI18n()
   const persistent = hasPersistentUsage(provider)
+  const headingLabel = providerGroupLabel(provider, t.modelPicker.localDownloadsHeading)
 
   const heading = (
     <DropdownMenuItem
@@ -317,7 +319,7 @@ function CatalogGroupHeading({
       textValue=""
     >
       <span className="truncate">
-        <HighlightMatches foldSeparators query={search} text={providerDisplayName(provider.name)} />
+        <HighlightMatches foldSeparators query={search} text={headingLabel} />
       </span>
       <DisclosureCaret
         className="shrink-0 text-(--ui-text-tertiary) opacity-0 transition group-hover/label:opacity-100"
@@ -425,10 +427,11 @@ export function ModelCatalogMenu({
   // In-flight downloads render inside the Local provider group when it
   // exists, else as their own trailing 'Local' group (first download —
   // nothing staged yet, so the catalog has no local provider row).
-  const localProviderVisible = filterState.providerId === null || filterState.providerId === LOCAL_PROVIDER_SLUG
+  const localProviderVisible =
+    filterState.providerId === null || isLocalProviderSlug(filterState.providerId)
   const shownDownloads = localProviderVisible ? (q ? downloads.filter(job => foldIncludes(job.target || '', q)) : downloads) : []
   const hasLocalGroup =
-    localProviderVisible && pickerProviders.some(provider => provider.slug === LOCAL_PROVIDER_SLUG)
+    localProviderVisible && pickerProviders.some(provider => isLocalProviderSlug(provider.slug))
 
   // Resolve visibility HERE, against the catalog we actually fetched: an empty
   // provider list would otherwise resolve to an empty key set that reads as
@@ -829,7 +832,7 @@ export function ModelCatalogMenu({
                 <Fragment key={`${provider.slug}:${family.id}`}>
                   {favoritesSpanProviders && favoriteRows[index - 1]?.provider.slug !== provider.slug ? (
                     <DropdownMenuLabel className={favoriteProviderLabel} data-model-picker-heading="subheading">
-                      {providerDisplayName(provider.name)}
+                      {providerGroupLabel(provider, copyPicker.localDownloadsHeading)}
                     </DropdownMenuLabel>
                   ) : null}
                   <ModelFamilyRow
@@ -893,7 +896,7 @@ export function ModelCatalogMenu({
                     </Fragment>
                   ))}
                 {!collapsed &&
-                  slug === LOCAL_PROVIDER_SLUG &&
+                  isLocalProviderSlug(slug) &&
                   shownDownloads.map(job => (
                     <DownloadingModelRow jobId={job.jobId} key={job.jobId} owner={owner} target={job.target} />
                   ))}

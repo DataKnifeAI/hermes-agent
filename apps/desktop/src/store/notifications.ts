@@ -126,6 +126,55 @@ function objectDetailMessage(text: string): string | undefined {
   return typeof message === 'string' && message.trim() ? message.trim() : undefined
 }
 
+function isGenericHttpStatusText(value: string): boolean {
+  return /^(?:(?:\d{3}:\s*)|(?:HTTP Error \d{3}:\s*))?(Bad Request|Unauthorized|Forbidden|Not Found|Internal Server Error)$/i.test(
+    value.trim()
+  )
+}
+
+/** FastAPI/Starlette ``{"detail": "..."}`` (or a validation list) from an IPC error. */
+function httpErrorDetail(message: string): string {
+  const unwrapped = message.match(/Error invoking remote method '[^']+': Error: (.+)$/)?.[1] ?? message
+  const cleaned = cleanErrorText(unwrapped)
+  const body = cleaned.replace(/^\d{3}:\s*/, '').trim()
+  const jsonBlob = body.match(/\{[\s\S]*\}/)?.[0]
+
+  if (jsonBlob) {
+    try {
+      const parsed = JSON.parse(jsonBlob) as { detail?: unknown }
+      const detail = parsed.detail
+
+      if (typeof detail === 'string' && detail.trim()) {
+        return detail.trim()
+      }
+
+      if (Array.isArray(detail)) {
+        const parts = detail
+          .map(item => (typeof item === 'string' ? item : (item as { msg?: string })?.msg))
+          .filter((part): part is string => Boolean(part?.trim()))
+
+        if (parts.length > 0) {
+          return parts.join('; ')
+        }
+      }
+    } catch {
+      // Fall through to the quoted-detail regex / raw text.
+    }
+  }
+
+  const quoted = cleaned.match(/"detail"\s*:\s*"((?:\\.|[^"\\])*)"/)?.[1]
+
+  if (quoted) {
+    try {
+      return JSON.parse(`"${quoted}"`) as string
+    } catch {
+      return quoted
+    }
+  }
+
+  return body || cleaned
+}
+
 /** True when an error string is a disk-full / ENOSPC / SQLITE_FULL / quota failure. */
 export function isDiskFullErrorMessage(message: string): boolean {
   return (
@@ -475,7 +524,8 @@ export function readableError(
     return keyRejection
   }
 
-  const rawDetail = jsonStringDetail(cleaned) ?? cleaned
+  const extracted = jsonStringDetail(cleaned) ?? httpErrorDetail(cleaned)
+  const rawDetail = isGenericHttpStatusText(extracted) ? fallback : extracted
   const classified = summarizeErrorMessage(rawDetail, fallback)
   const plain = classified.category === 'unclassified' ? objectDetailMessage(rawDetail) : undefined
   const detail = plain ?? rawDetail

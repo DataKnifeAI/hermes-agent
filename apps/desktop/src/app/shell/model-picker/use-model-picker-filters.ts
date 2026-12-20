@@ -3,6 +3,7 @@ import { useStore } from '@nanostores/react'
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useI18n } from '@/i18n'
+import { isLocalProviderSlug } from '@/lib/local-provider'
 import { catalogProviderMatches, compareCatalogProviders } from '@/lib/model-options'
 import { withCustomModels } from '@/store/custom-models'
 import type { ModelFamily } from '@/store/model-visibility'
@@ -281,7 +282,7 @@ export function usePickerProviders({
             // Strict --local gate on native Desktop: staged local models exist
             // on disk, but without the flag the GUI doesn't offer them. The
             // Webapp has no flag and offers what the backend advertises.
-            (localModelsShown || provider.slug !== LOCAL_PROVIDER_SLUG)
+            (localModelsShown || !isLocalProviderSlug(provider.slug))
         ) ?? [],
         customModels
       )].sort(compareCatalogProviders),

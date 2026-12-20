@@ -29,15 +29,19 @@ import { LocalModelsSettings } from './local-models-settings'
 // payloads, not transport.
 vi.mock('@/hermes', () => ({
   activateLocalModel: vi.fn(),
+  checkVllmUpdate: vi.fn(),
   deleteLocalModel: vi.fn(),
+  deleteVllmModel: vi.fn(),
   downloadBrowsedModel: vi.fn(),
   downloadLocalModel: vi.fn(),
+  downloadVllmModel: vi.fn(),
   ejectLocalModel: vi.fn(),
   getLocalCatalog: vi.fn(),
   getLocalHardware: vi.fn(),
   getLocalModelsJobs: vi.fn(),
   getLocalModelsStatus: vi.fn(),
   getLocalRuntimeJob: vi.fn(),
+  getVllmModels: vi.fn(),
   // The page imports the profile store (settings-scope chip), whose module
   // body subscribes $activeGatewayProfile → setApiRequestProfile at load.
   getProfiles: vi.fn(async () => ({ profiles: [] })),
@@ -47,8 +51,13 @@ vi.mock('@/hermes', () => ({
   quickstartLocalModels: vi.fn(),
   resumeLocalDownload: vi.fn(),
   searchHFModels: vi.fn(),
+  searchVllmModels: vi.fn(),
   setApiRequestProfile: vi.fn(),
-  sideloadLocalModel: vi.fn()
+  setLocalEngine: vi.fn(),
+  setLocalServer: vi.fn(),
+  setVllmDevice: vi.fn(),
+  sideloadLocalModel: vi.fn(),
+  useVllm: vi.fn()
 }))
 
 import * as hermes from '@/hermes'
@@ -57,6 +66,7 @@ const mocked = vi.mocked(hermes)
 
 const BASE_STATUS: LocalModelsStatus = {
   enabled: true,
+  engine: 'llamacpp',
   tag: 'b10290',
   configured_tag: 'b10290',
   update_available: false,
@@ -68,6 +78,19 @@ const BASE_STATUS: LocalModelsStatus = {
   loaded_models: {},
   models: [],
   models_dir: 'C:/somewhere/models'
+}
+
+const VLLM_STATUS: LocalModelsStatus = {
+  ...BASE_STATUS,
+  engine: 'vllm',
+  tag: '',
+  configured_tag: '',
+  runtime_installed: false,
+  venv_ready: false,
+  occupancy: [],
+  occupancy_message: null,
+  served_model_name: 'hermes3:8b',
+  model: 'solidrust/Hermes-3-Llama-3.1-8B-AWQ'
 }
 
 const BASE_HARDWARE: LocalHardware = {
@@ -181,6 +204,9 @@ beforeEach((): void => {
   mocked.getLocalModelsStatus.mockResolvedValue(BASE_STATUS)
   mocked.getLocalHardware.mockResolvedValue(BASE_HARDWARE)
   mocked.getLocalCatalog.mockResolvedValue({ models: [FITTING_MODEL, SPILLED_MODEL, REFUSED_MODEL] })
+  mocked.getVllmModels.mockResolvedValue({ models: [] })
+  mocked.setLocalEngine.mockResolvedValue(undefined)
+  mocked.setVllmDevice.mockResolvedValue(undefined)
   // The backend mock ECHOES the atom: the watcher's immediate poll reads
   // seeded jobs instead of wiping them with a default {jobs:[]}.
   mocked.getLocalModelsJobs.mockImplementation(async () => ({
@@ -756,5 +782,139 @@ describe('quickstart finalization', (): void => {
     // Stage detail yes; byte counter no — a 100% counter on an install
     // phase would lie about the model leg still ahead.
     expect(screen.queryByText(/of/)).toBeNull()
+  })
+})
+
+describe('vLLM engine switch', () => {
+  it('does not call llama-only APIs while vLLM is selected', async () => {
+    mocked.getLocalModelsStatus.mockResolvedValue(VLLM_STATUS)
+    renderPane()
+
+    expect(await screen.findByLabelText(/local backend/i)).toBeTruthy()
+    await waitFor(() => {
+      expect(mocked.getLocalModelsStatus).toHaveBeenCalled()
+    })
+    expect(mocked.getLocalCatalog).not.toHaveBeenCalled()
+    expect(mocked.quickstartLocalModels).not.toHaveBeenCalled()
+    expect(mocked.sideloadLocalModel).not.toHaveBeenCalled()
+    expect(mocked.ejectLocalModel).not.toHaveBeenCalled()
+    expect(screen.queryByText('Qwen3.6 27B')).toBeNull()
+  })
+
+  it('renders the vLLM inventory pane instead of GGUF widgets', async () => {
+    mocked.getLocalModelsStatus.mockResolvedValue({
+      ...VLLM_STATUS,
+      runtime_installed: true,
+      venv_ready: true,
+      server_running: true,
+      server_base_url: 'http://127.0.0.1:18435/v1',
+      active_model_id: 'hermes3:8b',
+      tag: '0.10.0',
+      models: [{ id: 'solidrust/Hermes-3-Llama-3.1-8B-AWQ', size_bytes: 5 * 2 ** 30, size_label: '5.0 GB' }]
+    })
+    mocked.getVllmModels.mockResolvedValue({
+      models: [
+        {
+          active: true,
+          added_by_you: false,
+          cached: true,
+          capabilities: ['awq'],
+          display_name: 'hermes3:8b',
+          fit: 'fits-gpu',
+          fits: true,
+          id: 'solidrust/Hermes-3-Llama-3.1-8B-AWQ',
+          recommended: true,
+          served_model_name: 'hermes3:8b',
+          size_bytes: 5 * 2 ** 30,
+          size_label: '5.0 GB'
+        }
+      ]
+    })
+    renderPane()
+
+    expect((await screen.findAllByText(/hermes3:8b/i)).length).toBeGreaterThan(0)
+    expect(screen.getByText('Models')).toBeTruthy()
+    expect(screen.queryByText('Qwen3.6 27B')).toBeNull()
+    expect(screen.queryByText('Install the local runtime')).toBeNull()
+    await waitFor(() => {
+      expect(mocked.getVllmModels).toHaveBeenCalled()
+    })
+  })
+
+  it('uses the same select tokens as other settings dropdowns', async () => {
+    await renderFullPane()
+    const picker = await screen.findByLabelText(/local backend/i)
+
+    expect(picker.getAttribute('data-slot')).toBe('select-trigger')
+    expect(picker.getAttribute('role')).toBe('combobox')
+    expect(picker.className.split(/\s+/)).toContain('text-xs')
+    expect(picker.className.split(/\s+/)).toContain('desktop-input-chrome')
+    expect(picker.tagName).not.toBe('SELECT')
+  })
+
+  it('writes the engine through setLocalEngine without stopping a server', async () => {
+    await renderFullPane()
+    const picker = await screen.findByLabelText(/local backend/i)
+    fireEvent.click(picker)
+    fireEvent.click(await screen.findByRole('option', { name: 'vLLM' }))
+
+    await waitFor(() => {
+      expect(mocked.setLocalEngine).toHaveBeenCalledWith('vllm')
+    })
+    expect(mocked.setLocalServer).not.toHaveBeenCalled()
+  })
+
+  it('lists llama.cpp and vLLM', async () => {
+    await renderFullPane()
+    fireEvent.click(await screen.findByLabelText(/local backend/i))
+    expect(await screen.findByRole('option', { name: 'llama.cpp' })).toBeTruthy()
+    expect(screen.getByRole('option', { name: 'vLLM' })).toBeTruthy()
+    expect(screen.queryByRole('option', { name: /vLLM \(CPU\)/ })).toBeNull()
+    expect(screen.queryByRole('option', { name: /vLLM \(GPU\)/ })).toBeNull()
+  })
+
+  it('selects the CPU device without stopping a server', async () => {
+    mocked.getLocalModelsStatus.mockResolvedValue({
+      ...VLLM_STATUS,
+      engine_state: 'ready',
+      managed_engines: [
+        {
+          device: 'gpu',
+          engine: 'vllm',
+          engine_state: 'ready',
+          server_running: true,
+          runtime_installed: true,
+          vllm_version: '0.28.0'
+        },
+        {
+          device: 'cpu',
+          engine: 'vllm',
+          engine_state: 'stopped',
+          server_running: false,
+          runtime_installed: true,
+          vllm_version: '0.27.1'
+        }
+      ],
+      models: [{ id: 'Qwen/Qwen3-8B-AWQ', size_bytes: 5 * 2 ** 30, size_label: '5.0 GB' }],
+      runtime_installed: true,
+      server_running: true,
+      tag: '0.28.0',
+      venv_ready: true,
+      vllm_device: 'gpu'
+    })
+    renderPane()
+    expect(await screen.findByRole('img', { name: 'GPU' })).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'CPU' })).toBeTruthy()
+    expect(screen.getByText('Ready')).toBeTruthy()
+    expect(screen.getByText('Stopped')).toBeTruthy()
+    expect(screen.queryByText('GPU Ready · CPU Stopped')).toBeNull()
+    expect(screen.getByText('GPU 0.28.0 · CPU 0.27.1')).toBeTruthy()
+    fireEvent.click(await screen.findByLabelText(/^device$/i))
+    fireEvent.click(await screen.findByRole('option', { name: 'CPU' }))
+    await waitFor(() => {
+      expect(mocked.setVllmDevice).toHaveBeenCalledWith('cpu')
+    })
+    expect(mocked.setLocalServer).not.toHaveBeenCalled()
+    expect(mocked.setLocalEngine).not.toHaveBeenCalled()
   })
 })

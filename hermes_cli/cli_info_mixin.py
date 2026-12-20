@@ -253,7 +253,18 @@ class CLIInfoMixin:
                 _port = _urlparse(base_url if "://" in base_url else f"//{base_url}").port
             except ValueError:
                 _port = None
-            if _port == 11434 or "ollama" in base_url_hostname(base_url):
+            _managed = None
+            try:
+                from hermes_cli.vllm_runtime.device import managed_endpoint_name_for_url
+                _managed = managed_endpoint_name_for_url(base_url)
+            except Exception:
+                _managed = None
+            if _managed:
+                fix = (
+                    "This is the checkpoint's native window. Do not set "
+                    "model.context_length above it. Turn on CPU 4B as compression aux."
+                )
+            elif _port == 11434 or "ollama" in base_url_hostname(base_url):
                 fix = t("cli.banner.fix_ollama", tokens=str(MINIMUM_CONTEXT_LENGTH))
             elif _port == 1234:
                 fix = t("cli.banner.fix_lm_studio")

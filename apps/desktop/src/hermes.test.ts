@@ -33,7 +33,10 @@ import {
   speakText,
   TOOL_OUTPUT_PREVIEW_CHARS,
   transcribeAudio,
-  triggerCronJob
+  triggerCronJob,
+  setLocalServer,
+  useVllm,
+  VLLM_START_REQUEST_TIMEOUT_MS
 } from './hermes'
 import { $transcriptTailBySessionId, transcriptTailState } from './store/transcript-tail'
 
@@ -533,8 +536,36 @@ describe('Hermes REST helpers', () => {
     expect(call.timeoutMs).toBeGreaterThan(BACKEND_PROBE_BUDGET_MS)
   })
 
+  it('waits through vLLM CUDA-graph cold start on Use and server start', async () => {
+    api.mockResolvedValue({ ok: true })
+
+    await useVllm('acme/nemotron-awq')
+    expect(api).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: '/api/local-models/vllm/use',
+        timeoutMs: VLLM_START_REQUEST_TIMEOUT_MS
+      })
+    )
+    expect(VLLM_START_REQUEST_TIMEOUT_MS).toBeGreaterThanOrEqual(180_000)
+
+    api.mockClear()
+    await setLocalServer('start')
+    expect(api).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: '/api/local-models/server',
+        timeoutMs: VLLM_START_REQUEST_TIMEOUT_MS
+      })
+    )
+
+    api.mockClear()
+    await setLocalServer('stop')
+    const stop = api.mock.calls[0]?.[0] as { timeoutMs?: number }
+    expect(stop.timeoutMs).toBeUndefined()
+  })
+
   // Explicit profile/connection writes (deleting a profile) carry the foreground
   // dial tag; session reads stay on the ambient default (#111651).
+
   it('tags cross-profile message reads for Electron routing and backend lookup', async () => {
     api.mockResolvedValue({ messages: [], session_id: 'session-1' })
 

@@ -528,6 +528,11 @@ def _endpoint_api_mode(entry: dict[str, Any]) -> str:
     return mode if mode in _DESKTOP_API_MODES else ""
 
 
+def _endpoint_urls_match(left: str | None, right: str | None) -> bool:
+    return str(left or "").strip().rstrip("/").lower() == str(right or "").strip().rstrip("/").lower() and bool(
+        str(left or "").strip())
+
+
 def _endpoint_row(
     endpoint_id: str, name: str, base_url: str, model: str, models: list[str], context_length,
     discover_models: bool, key_entry: dict[str, Any], is_current: bool, source: str,
@@ -574,6 +579,16 @@ def _model_names_provider(model_cfg: dict[str, Any], provider_key: str, entry: O
     return current.removeprefix("custom:") in names
 
 
+def _overlay_managed_vllm_model(endpoint_id: str, base_url: str, current: str = "") -> str:
+    """GPU / CPU endpoint rows use that device's serve — never the sibling's id."""
+    try:
+        from hermes_cli.vllm_runtime.bootstrap import listed_model_for_managed_endpoint
+
+        return listed_model_for_managed_endpoint(endpoint_id, base_url, current)
+    except Exception:
+        return ""
+
+
 def _custom_endpoint_response(cfg: dict[str, Any]) -> dict[str, Any]:
     model_cfg = cfg.get("model", {}) if isinstance(cfg.get("model"), dict) else {}
     current_provider = str(model_cfg.get("provider", "") or "")
@@ -589,14 +604,27 @@ def _custom_endpoint_response(cfg: dict[str, Any]) -> dict[str, Any]:
             base_url = str(raw_entry.get("base_url") or raw_entry.get("url") or raw_entry.get("api") or "").strip()
             if not base_url:
                 continue
+            from hermes_cli.vllm_runtime.device import managed_endpoint_name_for_url
+
+            # Legacy shared slot on a managed loopback. Device keys own those URLs.
+            if str(provider_id).strip().lower() == "vllm" and managed_endpoint_name_for_url(base_url):
+                continue
             endpoint_id = str(provider_id)
             models = _models_from_custom_endpoint_entry(raw_entry)
-            model = str(raw_entry.get("model") or raw_entry.get("default_model") or (models[0] if models else ""))
+            saved_name = str(raw_entry.get("name") or endpoint_id)
+            listed_model = str(raw_entry.get("model") or raw_entry.get("default_model") or (models[0] if models else ""))
+            overlay = _overlay_managed_vllm_model(endpoint_id, base_url, listed_model)
+            if overlay and overlay != listed_model:
+                listed_model = overlay
+                if overlay not in models:
+                    models = [overlay, *[m for m in models if m != overlay]]
+            is_current = _model_names_provider(model_cfg, endpoint_id, raw_entry) or (
+                current_provider.lower() == "custom" and _endpoint_urls_match(base_url, current_base_url))
             endpoints.append(_endpoint_row(
-                endpoint_id, str(raw_entry.get("name") or endpoint_id), base_url, model,
-                models, _endpoint_context_length(cfg, endpoint_id, model, base_url),
+                endpoint_id, managed_endpoint_name_for_url(base_url) or saved_name, base_url, listed_model,
+                models, _endpoint_context_length(cfg, endpoint_id, listed_model, base_url),
                 bool(raw_entry.get("discover_models", True)),
-                raw_entry, _model_names_provider(model_cfg, endpoint_id, raw_entry), "providers",
+                raw_entry, is_current, "providers",
             ))
 
     # Legacy ``custom_providers:`` list entries the migration left behind are
@@ -623,9 +651,15 @@ def _custom_endpoint_response(cfg: dict[str, Any]) -> dict[str, Any]:
             entry, is_current, "custom_providers",
         ))
 
-    if is_bare_custom and not any(e["id"] == "custom" or e["is_current"] for e in endpoints):
+    already_listed = any(
+        e["id"] == "custom" or e["is_current"] or _endpoint_urls_match(e.get("base_url"), current_base_url)
+        for e in endpoints)
+    if is_bare_custom and not already_listed:
+        from hermes_cli.vllm_runtime.device import managed_endpoint_name_for_url
+
         endpoints.insert(0, _endpoint_row(
-            "custom", "Custom", current_base_url, current_model, [current_model] if current_model else [],
+            "custom", managed_endpoint_name_for_url(current_base_url) or "Custom", current_base_url, current_model,
+            [current_model] if current_model else [],
             _endpoint_context_length(cfg, current_provider, current_model, current_base_url), True, model_cfg, True,
             "direct-config",
         ))
@@ -965,7 +999,10 @@ def list_custom_endpoints(profile: Optional[str] = None):
     """
     with http_failure("GET /api/providers/custom-endpoints failed", 500, detail="Failed to list custom endpoints"):
         with _config_profile_scope(profile):
-            return _custom_endpoint_response(load_config())
+            from hermes_cli.vllm_runtime.bootstrap import hide_legacy_managed_vllm_slot
+
+            return _custom_endpoint_response(
+                hide_legacy_managed_vllm_slot(load_config(), persist=True))
 
 
 @router.post("/api/providers/custom-endpoints")

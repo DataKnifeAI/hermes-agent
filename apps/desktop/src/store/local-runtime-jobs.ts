@@ -437,7 +437,13 @@ export function runningModelDownloads(jobs: readonly LocalRuntimeJob[]): LocalRu
 }
 
 export function runningRuntimeInstall(jobs: readonly LocalRuntimeJob[]): LocalRuntimeJob | null {
-  return jobs.find(j => j.kind === 'runtime-install' && isActive(j.status)) ?? null
+  return (
+    jobs.find(
+      j =>
+        (j.kind === 'runtime-install' || j.kind === 'vllm-install' || j.kind === 'vllm-update') &&
+        isActive(j.status)
+    ) ?? null
+  )
 }
 
 interface RuntimeInstallResult {

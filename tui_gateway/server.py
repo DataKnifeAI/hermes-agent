@@ -1582,8 +1582,6 @@ class _RuntimeFallbackResolution(NamedTuple):
     used_fallback: bool
 
 
-
-
 def _hydrate_session_cwd(sid: str, key: str, session_db, profile_home: str | None) -> None:
     """Adopt the stored row's cwd and fill missing Git metadata, or persist a fresh cwd."""
     owns_db, db = False, session_db

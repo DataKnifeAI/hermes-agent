@@ -20,6 +20,7 @@ import { type ReactElement, useMemo, useRef, useState } from 'react'
 
 import { ExpiredProviderLabel, splitExpiredProviders } from '@/components/expired-provider'
 import { useI18n } from '@/i18n'
+import { isLocalProviderSlug, pickerHeaderProviderLabel, providerGroupLabel, VLLM_CPU_ENDPOINT_NAME, VLLM_GPU_ENDPOINT_NAME } from '@/lib/local-provider'
 import {
   catalogProviderMatches,
   compareCatalogProviders,
@@ -194,6 +195,13 @@ export function ModelPickerDialog({
     { model: currentModel, provider: currentProvider },
     modelOptions.data
   )
+  const headerProviderSlug = optionsProvider || currentProvider
+  const headerProvider = findCatalogProvider(providers, headerProviderSlug)
+  const headerProviderLabel = pickerHeaderProviderLabel(
+    headerProvider,
+    headerProviderSlug,
+    copy.localDownloadsHeading
+  )
 
   const loading = modelOptions.isPending && !modelOptions.data
 
@@ -251,7 +259,7 @@ export function ModelPickerDialog({
           <DialogTitle>{copy.title}</DialogTitle>
           <DialogDescription className="font-mono text-xs leading-relaxed">
             {copy.current} {optionsModel || currentModel || copy.unknown}
-            {optionsProvider || currentProvider ? ` · ${optionsProvider || currentProvider}` : ''}
+            {headerProviderSlug ? ` · ${headerProviderLabel}` : ''}
           </DialogDescription>
         </DialogHeader>
 
@@ -382,7 +390,7 @@ function ModelResults({
 
   const { available, expired } = splitExpiredProviders(providers, q)
   const configured = available
-    .filter(p => (p.models ?? []).length > 0 && (localModelsShown || p.slug !== LOCAL_PROVIDER_SLUG))
+    .filter(p => (p.models ?? []).length > 0 && (localModelsShown || !isLocalProviderSlug(p.slug)))
     // The current provider stays on top (its row is where Enter lands); then Nous, then by name.
     .sort(
       (a, b) =>
@@ -394,14 +402,14 @@ function ModelResults({
   // Local group when it exists, else as their own group (first download —
   // nothing staged yet, so the backend reports no Local provider at all).
   const visibleDownloads = downloads.filter(job => !q || foldIncludes(job.target || '', q))
-  const hasLocalGroup = configured.some(p => p.slug === LOCAL_PROVIDER_SLUG)
+  const hasLocalGroup = configured.some(p => isLocalProviderSlug(p.slug))
 
   const groups = configured.map(provider => ({
     provider,
     // Empty query: the backend's curated order, verbatim (it already leads a
     // window plan with its featured picks).
     models: rankModels(provider, provider.models ?? []),
-    downloads: provider.slug === LOCAL_PROVIDER_SLUG ? visibleDownloads : []
+    downloads: isLocalProviderSlug(provider.slug) ? visibleDownloads : []
   }))
 
   const hasGroups = groups.some(g => g.models.length > 0 || g.downloads.length > 0)
@@ -578,10 +586,6 @@ function ModelResults({
     </>
   )
 }
-
-// The backend's provider row for staged local models (inventory.py's
-// _local_runtime_row). Downloads-in-flight attach to this group.
-const LOCAL_PROVIDER_SLUG = 'llamacpp'
 
 // A model still downloading: visible so the user knows it's coming (and
 // where it will land), disabled so it can't be selected early, with the
@@ -975,11 +979,19 @@ function ProviderHeading({ provider }: { provider: ModelOptionProvider }) {
       </span>
     ) : null
 
+  const headingLabel = providerGroupLabel(provider, copy.localDownloadsHeading)
+  const hideSlug =
+    isLocalProviderSlug(provider.slug) ||
+    headingLabel === VLLM_GPU_ENDPOINT_NAME ||
+    headingLabel === VLLM_CPU_ENDPOINT_NAME
+
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <span className="truncate">{provider.name}</span>
+      <span className="truncate">{headingLabel}</span>
       <span className="font-mono text-xs font-normal normal-case tracking-normal text-muted-foreground">
-        {provider.slug} · {provider.total_models ?? provider.models?.length ?? 0}
+        {hideSlug
+          ? (provider.total_models ?? provider.models?.length ?? 0)
+          : `${provider.slug} · ${provider.total_models ?? provider.models?.length ?? 0}`}
       </span>
       {tierBadge}
       {hasPersistentUsage(provider) ? (
