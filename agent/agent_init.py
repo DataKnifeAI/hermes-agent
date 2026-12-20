@@ -1846,11 +1846,14 @@ def _maybe_bind_live_cpu_compression(agent) -> None:
     """Point ``auxiliary.compression`` at a live CPU serve when the user has not.
 
     GPU 14B native is 40k — compression still needs >=64k. The CPU 4B serve
-    is that aux. Never rewrite the selected main model.
+    is that aux. Never rewrite the selected main model. Skip when the main
+    model is already the CPU serve (do not pin a process as its own aux).
     """
-    if not _managed_vllm_endpoint_label(getattr(agent, "base_url", "") or ""):
-        return
     with suppress(Exception):
+        from hermes_cli.vllm_runtime.device import GPU_ENDPOINT_NAME
+
+        if _managed_vllm_endpoint_label(getattr(agent, "base_url", "") or "") != GPU_ENDPOINT_NAME:
+            return
         from hermes_cli.local_engines import maybe_bind_cpu_compression
         from hermes_cli.vllm_runtime.device import CPU
         from hermes_cli.vllm_runtime.endpoint import _state_endpoint
