@@ -1533,6 +1533,10 @@ def _with_local_runtime_row(providers: list[dict], current_provider: str, curren
     rows, local_row = inject_local_runtime_row(providers, ctx)
     if local_row is not None:
         local_row["models"] = _cap_models(list(local_row["models"]), max_models, str(local_row.get("slug") or ""))
+    from hermes_cli.inventory import inject_litert_runtime_row
+    rows, litert_row = inject_litert_runtime_row(rows, ctx)
+    if litert_row is not None:
+        litert_row["models"] = _cap_models(list(litert_row["models"]), max_models, str(litert_row.get("slug") or ""))
     rows.sort(key=lambda r: not r.get("is_current"))  # stable: a current Local row leads, like the rest
     return rows
 

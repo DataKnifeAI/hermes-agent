@@ -1,0 +1,31 @@
+{
+  "models": [
+    {
+      "id": "qwen4-35b-a3b-q4",
+      "name": "Qwen4 35B-A3B Q4",
+      "repo": "litert-community/Qwen4-35B-A3B",
+      "filename": "qwen4-35b-a3b.litertlm",
+      "min_vram_gb": 24,
+      "gpu_gb": 16.9,
+      "disk_gb": 27.4
+    },
+    {
+      "id": "qwen4-35b-a3b-q3",
+      "name": "Qwen4 35B-A3B Q3",
+      "repo": "litert-community/Qwen4-35B-A3B",
+      "filename": "qwen4-35b-a3b-q3.litertlm",
+      "min_vram_gb": 16,
+      "gpu_gb": 14.1,
+      "disk_gb": 24.9
+    },
+    {
+      "id": "qwen4-35b-a3b-q2",
+      "name": "Qwen4 35B-A3B Q2",
+      "repo": "litert-community/Qwen4-35B-A3B",
+      "filename": "qwen4-35b-a3b-q2.litertlm",
+      "min_vram_gb": 12,
+      "gpu_gb": 10.0,
+      "disk_gb": 20.5
+    }
+  ]
+}

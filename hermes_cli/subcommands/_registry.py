@@ -96,6 +96,12 @@ def _reg_fallback(sp, _p, _h: CliHandlers) -> None:
     build_fallback_parser(sp)
 
 
+def _reg_litert(sp, _p, _h: CliHandlers) -> None:
+    from hermes_cli.subcommands.litert import build_litert_parser
+
+    build_litert_parser(sp)
+
+
 def _reg_worktree(sp, _p, _h: CliHandlers) -> None:
     from hermes_cli.subcommands.worktree import build_worktree_parser
 
@@ -508,6 +514,7 @@ SUBCOMMAND_ENTRIES: tuple[SubcommandEntry, ...] = (
     SubcommandEntry(("moa",), _reg_moa),
     SubcommandEntry(("fallback",), _reg_fallback),
     SubcommandEntry(("worktree",), _reg_worktree),
+    SubcommandEntry(("litert",), _reg_litert),
     SubcommandEntry(("browser",), _reg_browser),
     SubcommandEntry(("secrets",), _reg_secrets),
     # OUTBOUND egress firewall; ``hermes proxy`` (gateway group) is the INBOUND one.

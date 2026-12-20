@@ -139,6 +139,7 @@ def build_models_payload(
     )
 
     rows, local_row = inject_local_runtime_row(rows, ctx)
+    rows, _litert_row = inject_litert_runtime_row(rows, ctx)
 
     moa_row = _moa_provider_row(ctx.current_provider)
     if moa_row is not None:
@@ -1217,6 +1218,56 @@ def inject_local_runtime_row(rows: list[dict], ctx: ConfigContext) -> tuple[list
 
         rows = [r for r in rows if not _is_managed_custom(r)]
     return rows, local_row
+
+
+def inject_litert_runtime_row(rows: list[dict], ctx: ConfigContext) -> tuple[list[dict], dict | None]:
+    """Add the managed LiteRT-LM row when a ``.litertlm`` is staged on an RTX 30+ GPU."""
+    if _litert_runtime_excluded(ctx):
+        return rows, None
+    from hermes_cli.litert_runtime.probe import host_supported, nvidia_driver_present
+
+    ok_host, _reason = host_supported()
+    if not ok_host or not nvidia_driver_present():
+        return rows, None
+    litert_row = _litert_runtime_row(ctx)
+    if litert_row is None:
+        return rows, None
+    return _without_slug(rows, "litert") + [litert_row], litert_row
+
+
+def _litert_runtime_excluded(ctx: ConfigContext) -> bool:
+    from hermes_cli.providers import LITERT_ALIASES
+
+    excluded = {str(p).strip().lower() for p in (ctx.excluded_providers or []) if p}
+    return bool(excluded & set(LITERT_ALIASES))
+
+
+def _litert_runtime_row(ctx: ConfigContext) -> dict | None:
+    try:
+        from hermes_cli.litert_runtime.catalog import staged_model_ids
+        from hermes_cli.litert_runtime.endpoint import resolve_litert_endpoint
+        from hermes_cli.providers import LITERT_ALIASES, LITERT_PROVIDER_ID
+
+        staged = staged_model_ids()
+        if not staged:
+            return None
+        current = (ctx.current_provider or "").strip().lower() in LITERT_ALIASES
+        if not current:
+            try:
+                endpoint = resolve_litert_endpoint()
+                current = bool(
+                    endpoint and (ctx.current_base_url or "").strip().rstrip("/")
+                    == endpoint.base_url.rstrip("/")
+                )
+            except Exception:
+                current = False
+        return _row(
+            LITERT_PROVIDER_ID, "Local NVIDIA (LiteRT-LM)", current,
+            models=staged, total_models=len(staged), source="litert-runtime",
+            authenticated=True, auth_type="local", warning=None,
+        )
+    except Exception:
+        return None
 
 
 def _local_runtime_excluded(ctx: ConfigContext) -> bool:

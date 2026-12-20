@@ -2650,6 +2650,13 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "port": 0,  # Port for the managed server. 0 = pick a free port at spawn.
         # Extra ports detection probes for an external llama-server (besides 8080).
         "detect_ports": [],
+        # NVIDIA RTX 30+ sibling. llama.cpp stays the beginner default. Port 18437
+        # (llama.cpp 18434; optional vLLM 18435/18436). Leave model.context_length unset.
+        "litert": {
+            "enabled": False,
+            "port": 18437,
+            "host": "127.0.0.1",
+        },
     },
     "_config_version": 60,  # Config schema version - bump this when adding new required fields
 }

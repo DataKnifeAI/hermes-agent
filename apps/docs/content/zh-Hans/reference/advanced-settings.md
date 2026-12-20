@@ -120,6 +120,9 @@ hermes config set cron.output_retention 100
 |---|---|---|
 | `local_runtime.models_max` | `4` | 本地路由器的常驻模型上限，运行时还会考虑可用内存。 |
 | `local_runtime.port` | `0` | 托管本地服务器端口。0 在启动时选择可用端口。 |
+| `local_runtime.litert.enabled` | `false` | NVIDIA RTX 30+ 的 LiteRT-LM 旁路引擎。默认本地引擎仍是 llama.cpp。 |
+| `local_runtime.litert.port` | `18437` | 托管 `litert-lm serve` 的回环端口。不要用 8000、8080 或 1449。 |
+| `local_runtime.litert.host` | `"127.0.0.1"` | LiteRT-LM 服务器绑定地址。 |
 | `mcp.auto_reload_on_config_change` | `true` | 经典命令行界面自动重新加载已更改的 MCP 连接。关闭后用 `/reload mcp`。 |
 | `mcp_discovery_timeout` | `1.5` | 交互式启动等待 MCP 发现的秒数，不是工具执行超时。 |
 | `mcp_single_query_discovery_timeout` | `15.0` | 单次查询等待 MCP 发现的秒数，让较慢的服务器有时间就绪。 |
