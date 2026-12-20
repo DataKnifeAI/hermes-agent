@@ -16,7 +16,7 @@ from hermes_cli.config_defaults import DEFAULT_CONFIG
 from hermes_cli.litert_runtime.catalog import catalog_models, huggingface_import_argv, recommend_model
 from hermes_cli.litert_runtime.paths import LISTEN_PORT, NVIDIA_BACKEND, PACKAGES, listen_port
 from hermes_cli.litert_runtime.probe import parse_compute_cap, parse_nvidia_smi_row, rtx30_or_newer
-from hermes_cli.litert_runtime.supervisor import serve_argv
+from hermes_cli.litert_runtime.supervisor import serve_argv, write_serve_config
 from hermes_cli.providers import LITERT_ALIASES, LITERT_PROVIDER_ID, LLAMACPP_PROVIDER_ID
 
 
@@ -72,6 +72,14 @@ def test_probe_rejects_turing_accepts_ampere():
     assert name.startswith("NVIDIA")
     assert mib == 24564
     assert cap == "8.9"
+
+
+def test_write_serve_config_caps_context_at_hermes_agent_floor(hermes_root):
+    path = write_serve_config(model_id="qwen4-35b-a3b-q4")
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["default"]["backend"] == NVIDIA_BACKEND
+    assert payload["default"]["max_num_tokens"] == 65_536
+    assert payload["models"]["qwen4-35b-a3b-q4"]["max_num_tokens"] == 65_536
 
 
 def test_serve_argv_is_loopback_npu_and_private_port():
