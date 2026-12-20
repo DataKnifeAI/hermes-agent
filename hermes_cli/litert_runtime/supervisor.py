@@ -33,17 +33,33 @@ def write_last_error(message: str) -> None:
     path.write_text(json.dumps({"error": message}, ensure_ascii=False), encoding="utf-8")
 
 
+# Hermes tool-loop floor is 64k; LiteRT's 256k default fills a 24 GB card
+# once desktop/compositor VRAM is counted (Q4 @ 256k is 21.6 GiB on a 4090).
+_AGENT_MAX_NUM_TOKENS = 65_536
+
+
 def write_serve_config(*, backend: str = NVIDIA_BACKEND, model_id: str = "") -> Path:
     """Config for ``litert-lm serve``: TensorRT-RTX (``npu``), not WebGPU/CPU.
 
     Nightly ``serve`` has no ``--backend`` / ``--preload_model`` flags; backend
     comes from this file. Extra keys such as ``model_path`` are not in the
-    CLI schema.
+    CLI schema. ``max_num_tokens`` is the Hermes 64k agent floor, not LiteRT's
+    256k marketing default.
     """
     del backend  # GPU-only; CPU LiteRT is a later PR
-    payload: dict = {"default": {"backend": NVIDIA_BACKEND}}
+    payload: dict = {
+        "default": {
+            "backend": NVIDIA_BACKEND,
+            "max_num_tokens": _AGENT_MAX_NUM_TOKENS,
+        },
+    }
     if model_id:
-        payload["models"] = {str(model_id): {"backend": NVIDIA_BACKEND}}
+        payload["models"] = {
+            str(model_id): {
+                "backend": NVIDIA_BACKEND,
+                "max_num_tokens": _AGENT_MAX_NUM_TOKENS,
+            },
+        }
     path = serve_config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
