@@ -197,7 +197,7 @@ async def standalone_lifespan(app: "FastAPI"):
         # including stale paths from sessions reaped earlier.
         _unlink_pty_markers(app)
 
-        # Stop the managed llama-server with its parent (an orphan pins VRAM).
+        # Stop managed local engines with the parent (an orphan pins VRAM).
         try:
             from hermes_cli.local_runtime.bootstrap import shutdown_local_runtime
 
@@ -206,6 +206,12 @@ async def standalone_lifespan(app: "FastAPI"):
             # Shutdown boundary: a supervisor that fails to stop must not skip the
             # managed-gateway teardown below; log it so the orphan is diagnosable.
             logger.warning("managed local runtime shutdown failed", exc_info=True)
+        try:
+            from hermes_cli.local_engines import stop_litert_engine
+
+            stop_litert_engine()
+        except Exception:
+            logger.warning("managed LiteRT runtime shutdown failed", exc_info=True)
         if desktop_owned:
             _terminate_desktop_managed_gateway()
 
