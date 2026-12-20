@@ -81,7 +81,8 @@ hermes litert use            # recommend Q4 on 24 GB, Q3 on 16 GB
 ```
 
 `hermes model` → **Local NVIDIA (LiteRT-LM)** is the same flow. AMD, Intel,
-CPU-only, and older NVIDIA cards stay on Local models.
+CPU-only, and older NVIDIA cards stay on Local models. `hermes doctor` reports
+GPU, venv, staged weights, and live serve — it never starts LiteRT.
 
 ## How Hermes picks what to download
 
