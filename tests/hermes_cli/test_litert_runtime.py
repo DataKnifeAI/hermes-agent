@@ -213,3 +213,11 @@ def test_persist_drops_context_length(hermes_root, monkeypatch):
     assert saved["model"]["provider"] == "litert"
     assert saved["local_runtime"]["litert"]["enabled"] is True
     assert "18437" in saved["model"]["base_url"]
+
+
+def test_auth_aliases_litert_like_llamacpp():
+    from hermes_cli.auth import resolve_provider
+
+    assert resolve_provider("litert") == "custom"
+    assert resolve_provider("litert-lm") == "custom"
+    assert resolve_provider("llamacpp") == "custom"

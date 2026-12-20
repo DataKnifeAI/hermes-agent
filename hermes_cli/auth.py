@@ -1437,7 +1437,8 @@ _PROVIDER_ALIASES: dict[str, str] = {
     "local": "custom",
     "ollama": "custom", "ollama_cloud": "ollama-cloud",
     "vllm": "custom", "llamacpp": "custom",
-    "llama.cpp": "custom", "llama-cpp": "custom"}
+    "llama.cpp": "custom", "llama-cpp": "custom",
+    "litert": "custom", "litert-lm": "custom", "litertlm": "custom"}
 
 
 def _plugin_aliases() -> dict[str, str]:
