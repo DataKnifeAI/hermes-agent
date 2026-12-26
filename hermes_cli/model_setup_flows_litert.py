@@ -50,6 +50,12 @@ def _model_flow_litert(config, current_model=""):
         print("No change.")
         return
     entry = rows[idx]
+    # Recovery bypasses the dashboard's write check and can install an engine before activation.
+    from hermes_cli.config import is_managed, managed_error
+
+    if is_managed():
+        managed_error("activate a local model")
+        return
     if not venv_ready():
         if not prompt_yes_no(
             "  Install LiteRT-LM into an isolated venv (pip nightly wheels, no CUDA Toolkit)?",

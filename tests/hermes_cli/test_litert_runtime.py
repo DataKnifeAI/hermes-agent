@@ -187,6 +187,8 @@ def test_resolve_litert_fails_typed_when_down(monkeypatch):
         "hermes_cli.litert_runtime.endpoint.resolve_litert_endpoint",
         lambda config=None: None,
     )
+    # Engine installed, server not up yet → retryable "may still be starting".
+    monkeypatch.setattr("hermes_cli.litert_runtime.venv.venv_ready", lambda: True)
 
     class _Rp:
         def load_config(self):
@@ -196,6 +198,94 @@ def test_resolve_litert_fails_typed_when_down(monkeypatch):
     with pytest.raises(LocalRuntimeUnavailableError) as exc:
         _resolve_litert_runtime("litert", None)
     assert exc.value.retryable is True
+
+
+def test_resolve_litert_reports_missing_engine(monkeypatch):
+    """Enabled + no server + venv missing → install hint (non-retryable), like llama.cpp."""
+    from hermes_cli.runtime_provider_custom import LocalRuntimeUnavailableError, _resolve_litert_runtime
+
+    monkeypatch.setattr(
+        "hermes_cli.litert_runtime.endpoint.resolve_litert_endpoint",
+        lambda config=None: None,
+    )
+    monkeypatch.setattr("hermes_cli.litert_runtime.venv.venv_ready", lambda: False)
+
+    class _Rp:
+        def load_config(self):
+            return {"local_runtime": {"litert": {"enabled": True}}}
+
+    monkeypatch.setattr("hermes_cli.runtime_provider_custom._rp", lambda: _Rp())
+    with pytest.raises(LocalRuntimeUnavailableError) as exc:
+        _resolve_litert_runtime("litert", None)
+    assert exc.value.retryable is False
+    assert "hermes litert install" in str(exc.value)
+
+
+def test_staged_row_is_current_by_managed_base_url(hermes_root, monkeypatch):
+    """A live session resolves provider ``custom`` + the managed base_url; the row stays current."""
+    from hermes_cli.inventory import ConfigContext, inject_litert_runtime_row
+    from hermes_cli.litert_runtime.endpoint import LitertEndpoint
+    from hermes_cli.litert_runtime.paths import models_dir
+
+    monkeypatch.setattr("hermes_cli.litert_runtime.probe.nvidia_driver_present", lambda: True)
+    dest = models_dir()
+    dest.mkdir(parents=True)
+    (dest / "qwen4-35b-a3b.litertlm").write_bytes(b"fake")
+    endpoint = LitertEndpoint(
+        base_url="http://127.0.0.1:18437/v1", api_key="no-key-required",
+        served_model_name="qwen4-35b-a3b-q4", pid=1234, port=18437,
+    )
+    monkeypatch.setattr(
+        "hermes_cli.litert_runtime.endpoint.resolve_litert_endpoint",
+        lambda config=None: endpoint,
+    )
+    ctx = ConfigContext(
+        current_provider="custom", current_model="qwen4-35b-a3b-q4",
+        current_base_url="http://127.0.0.1:18437/v1", user_providers={}, custom_providers=[],
+    )
+    _rows, litert = inject_litert_runtime_row([], ctx)
+    assert litert is not None
+    assert litert["slug"] == "litert"
+    assert litert["source"] == "litert-runtime"
+    assert litert["is_current"] is True
+
+
+def test_model_flow_litert_refuses_when_managed(monkeypatch):
+    """Upstream's _model_flow_local refuses in managed installs; the LiteRT flow must too."""
+    from hermes_cli import config as config_mod
+    from hermes_cli import main_provider_setup, model_setup_flows_litert as flow
+    from hermes_cli.litert_runtime import supervisor
+    from hermes_cli.litert_runtime.probe import Probe
+
+    monkeypatch.setattr(
+        flow, "probe_nvidia",
+        lambda: Probe(ok=True, reason="", name="NVIDIA GeForce RTX 4090",
+                      vram_mib=24564, compute_cap="8.9", platform="linux-x86_64"),
+    )
+    monkeypatch.setattr(flow, "recommend_model", lambda _vram: {"id": "qwen4-35b-a3b-q4"})
+    monkeypatch.setattr(flow, "staged_model_ids", lambda: [])
+    monkeypatch.setattr(
+        flow, "catalog_models",
+        lambda: ({"id": "qwen4-35b-a3b-q4", "name": "Qwen4 35B-A3B Q4",
+                  "min_vram_gb": 24, "disk_gb": 27.4, "filename": "qwen4-35b-a3b.litertlm"},),
+    )
+    monkeypatch.setattr(main_provider_setup, "_prompt_provider_choice", lambda *a, **k: 0)
+    monkeypatch.setattr(config_mod, "is_managed", lambda: True)
+    errors = []
+    monkeypatch.setattr(
+        config_mod, "managed_error",
+        lambda action="modify configuration": errors.append(action),
+    )
+    called = []
+    monkeypatch.setattr(supervisor, "ensure_started", lambda *a, **k: called.append("start"))
+    monkeypatch.setattr(supervisor, "import_model", lambda *a, **k: called.append("import"))
+    monkeypatch.setattr(
+        "hermes_cli.litert_runtime.activate.persist_litert_selection",
+        lambda *a, **k: called.append("persist"),
+    )
+    flow._model_flow_litert({})
+    assert errors == ["activate a local model"]
+    assert called == []
 
 
 def test_persist_drops_context_length(hermes_root, monkeypatch):

@@ -28,6 +28,21 @@ def venv_ready() -> bool:
     return litert_lm_executable().is_file()
 
 
+def missing_engine_hint() -> str | None:
+    """Actionable text when the isolated LiteRT venv is missing; ``None`` when it is installed.
+
+    Mirrors ``local_runtime.binaries.missing_engine_hint``: only diagnose a missing engine
+    after the caller has ruled out a serving endpoint.
+    """
+    if venv_ready():
+        return None
+    return (
+        "The LiteRT-LM server isn't running because the LiteRT-LM engine isn't installed. "
+        "Run `hermes litert install` (or `hermes model` → Local NVIDIA (LiteRT-LM)) to set it up. "
+        "You can also switch models with /model."
+    )
+
+
 def _py_pair(text: str) -> tuple[int, int] | None:
     bits = (text or "").strip().split(".")
     if len(bits) < 2 or not bits[0].isdigit() or not bits[1].isdigit():

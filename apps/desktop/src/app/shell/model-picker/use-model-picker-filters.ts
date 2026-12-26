@@ -5,6 +5,7 @@ import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useI18n } from '@/i18n'
 import { catalogProviderMatches, compareCatalogProviders } from '@/lib/model-options'
 import { withCustomModels } from '@/store/custom-models'
+import { isLocalProvider } from '@/store/local-models-flag'
 import type { ModelFamily } from '@/store/model-visibility'
 
 import type { ModelMenuController } from '../model-catalog-menu'
@@ -31,6 +32,8 @@ import {
   trackModelPickerOpened
 } from './telemetry'
 
+// The llama.cpp Local provider row (inventory._local_runtime_row). Downloads attach to this one
+// group; any managed local engine row (llama.cpp, LiteRT-LM) goes through isLocalProvider.
 export const LOCAL_PROVIDER_SLUG = 'llamacpp'
 
 export interface ModelPickerFilterController {
@@ -280,8 +283,9 @@ export function usePickerProviders({
             (includeMoa || provider.slug.toLowerCase() !== 'moa') &&
             // Strict --local gate on native Desktop: staged local models exist
             // on disk, but without the flag the GUI doesn't offer them. The
-            // Webapp has no flag and offers what the backend advertises.
-            (localModelsShown || provider.slug !== LOCAL_PROVIDER_SLUG)
+            // Webapp has no flag and offers what the backend advertises. Applies
+            // to every managed local engine row (llama.cpp and LiteRT-LM).
+            (localModelsShown || !isLocalProvider(provider))
         ) ?? [],
         customModels
       )].sort(compareCatalogProviders),

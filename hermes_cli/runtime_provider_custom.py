@@ -970,6 +970,11 @@ def _resolve_litert_runtime(requested_provider: str, explicit_api_key: Optional[
     except Exception:
         enabled = False
     if enabled:
+        from hermes_cli.litert_runtime.venv import missing_engine_hint
+
+        hint = missing_engine_hint()
+        if hint:
+            raise LocalRuntimeUnavailableError(hint)
         raise LocalRuntimeUnavailableError(
             "The LiteRT-LM server isn't running. It may still be starting — try again in a moment, "
             "or run `hermes litert start`.",
