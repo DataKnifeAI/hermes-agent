@@ -68,7 +68,8 @@ CPU). On Linux x86_64 or Windows x64 with an NVIDIA RTX 30-series GPU or
 newer, Hermes can also manage LiteRT-LM as a second runtime: isolated pip
 wheels (`litert-lm-nightly` + `ai-edge-litert-sdk-nvidia-nightly`), one
 Qwen4 `.litertlm` file, and an OpenAI-compatible server on `127.0.0.1:18437`
-(`--backend=npu`). Hermes does not pin `model.context_length`, so the 64k
+with the TensorRT-RTX backend `npu` (set in `config.json`; the nightly CLI has
+no `--backend` flag). Hermes does not pin `model.context_length`, so the 64k
 tool-loop floor stays live. Nested config: `local_runtime.litert.enabled`,
 `local_runtime.litert.port` (18437), and `local_runtime.litert.host`
 (`127.0.0.1`).

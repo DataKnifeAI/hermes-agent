@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from hermes_cli.litert_runtime.endpoint import LITERT_PROVIDER_ID
-from hermes_cli.litert_runtime.paths import default_base_url, listen_port
+from hermes_cli.litert_runtime.paths import default_base_url, listen_host, listen_port
 
 
 def persist_litert_selection(model_id: str, config: dict | None = None) -> dict:
@@ -27,6 +27,6 @@ def persist_litert_selection(model_id: str, config: dict | None = None) -> dict:
 
     return _persist_model(
         model_id, LITERT_PROVIDER_ID,
-        base_url=default_base_url(listen_port(cfg)),
+        base_url=default_base_url(listen_port(cfg), listen_host(cfg)),
         finish=finish,
     )

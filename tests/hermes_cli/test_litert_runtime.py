@@ -29,6 +29,11 @@ def hermes_root(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(home))
     monkeypatch.setattr("hermes_constants.get_default_hermes_root", lambda: root)
     monkeypatch.setattr("hermes_constants.get_hermes_home", lambda: home)
+    # litert-lm keeps its own model store under $HOME/.litert-lm; never read the
+    # developer's real one from tests.
+    litert_home = tmp_path / ".litert-lm"
+    monkeypatch.setattr("hermes_cli.litert_runtime.paths.litert_lm_home", lambda: litert_home)
+    monkeypatch.setattr("hermes_cli.litert_runtime.supervisor.litert_lm_home", lambda: litert_home)
     return root
 
 
@@ -319,3 +324,140 @@ def test_auth_aliases_litert_like_llamacpp():
     assert resolve_provider("litert") == "custom"
     assert resolve_provider("litert-lm") == "custom"
     assert resolve_provider("llamacpp") == "custom"
+
+
+def test_duplicate_start_adopts_existing_endpoint(hermes_root, monkeypatch):
+    """A second `hermes litert start`/`use` for the same model adopts; it never spawns."""
+    from hermes_cli.litert_runtime import supervisor as sup_mod
+    from hermes_cli.litert_runtime.endpoint import LitertEndpoint
+
+    endpoint = LitertEndpoint(
+        base_url="http://127.0.0.1:18437/v1", api_key="no-key-required",
+        served_model_name="qwen4-35b-a3b-q4", pid=4321, port=18437,
+    )
+    monkeypatch.setattr(sup_mod.LitertSupervisor, "_existing_endpoint", staticmethod(lambda: endpoint))
+    monkeypatch.setattr("hermes_cli.local_engines.stop_llama_engine", lambda: None)
+
+    def _boom(self):
+        raise AssertionError("duplicate start must adopt, not spawn")
+
+    monkeypatch.setattr(sup_mod.LitertSupervisor, "_spawn", _boom)
+    sup = sup_mod.LitertSupervisor(model_id="qwen4-35b-a3b-q4", port=18437)
+    sup.start()
+    assert sup._adopted is True
+    assert sup.pid == 4321
+    assert sup.base_url == endpoint.base_url
+
+
+def test_restart_refuses_unrecorded_server(hermes_root, monkeypatch):
+    """A different model on our port with no Hermes state record is never replaced blindly."""
+    from hermes_cli.litert_runtime import supervisor as sup_mod
+    from hermes_cli.litert_runtime.endpoint import LitertEndpoint
+
+    endpoint = LitertEndpoint(
+        base_url="http://127.0.0.1:18437/v1", api_key="no-key-required",
+        served_model_name="qwen4-35b-a3b-q3", pid=999, port=18437,
+    )
+    monkeypatch.setattr(sup_mod.LitertSupervisor, "_existing_endpoint", staticmethod(lambda: endpoint))
+    monkeypatch.setattr("hermes_cli.local_engines.stop_llama_engine", lambda: None)
+    sup = sup_mod.LitertSupervisor(model_id="qwen4-35b-a3b-q4", port=18437)
+    with pytest.raises(RuntimeError, match="no Hermes"):
+        sup.start()
+
+
+def test_wait_health_requires_requested_model(hermes_root, monkeypatch):
+    """HTTP 200 from another server/model on the port must not count as healthy."""
+    from hermes_cli.litert_runtime import supervisor as sup_mod
+
+    class _Proc:
+        returncode = None
+        pid = 111
+
+        def poll(self):
+            return None
+
+    class _Resp:
+        status = 200
+        _body = json.dumps({"object": "list", "data": [{"id": "other-model"}]}).encode()
+
+        def read(self):
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(sup_mod.urllib.request, "urlopen", lambda *a, **k: _Resp())
+    sup = sup_mod.LitertSupervisor(model_id="qwen4-35b-a3b-q4", port=18437)
+    sup.proc = _Proc()
+    assert sup._serves_model() is False
+    with pytest.raises(TimeoutError):
+        sup._wait_health(1)
+
+
+def test_stop_state_pid_ignores_reused_pid(tmp_path):
+    """Stale state whose create_time does not match the live pid must never signal it."""
+    import os
+
+    from hermes_cli.local_engines import stop_state_pid
+
+    path = tmp_path / "server.json"
+    path.write_text(
+        json.dumps({"pid": os.getpid(), "create_time": 1.0, "owner_pid": 0}), encoding="utf-8"
+    )
+    assert stop_state_pid(path) is None
+    assert not path.exists()
+
+
+def test_stop_state_pid_respects_live_other_owner(tmp_path):
+    import subprocess
+
+    import psutil
+
+    from hermes_cli.local_engines import stop_state_pid
+
+    server = subprocess.Popen(["sleep", "30"])
+    owner = subprocess.Popen(["sleep", "30"])
+    try:
+        path = tmp_path / "server.json"
+        path.write_text(json.dumps({
+            "pid": server.pid,
+            "create_time": psutil.Process(server.pid).create_time(),
+            "owner_pid": owner.pid,
+            "owner_create_time": psutil.Process(owner.pid).create_time(),
+        }), encoding="utf-8")
+        # Gateway teardown respects another live Hermes owner.
+        assert stop_state_pid(path, respect_owner=True) is None
+        assert server.poll() is None
+        assert path.exists()
+        # Explicit stop (`hermes litert stop`) still stops the recorded process.
+        assert stop_state_pid(path) == server.pid
+        server.wait(timeout=10)
+        assert not path.exists()
+    finally:
+        for proc in (server, owner):
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=10)
+
+
+def test_import_model_reuses_cli_owned_model(hermes_root, monkeypatch):
+    """litert-lm stores models in ~/.litert-lm/models/<id>; staged/import must see that."""
+    from hermes_cli.litert_runtime import paths as lp
+    from hermes_cli.litert_runtime import supervisor as sup_mod
+    from hermes_cli.litert_runtime.catalog import staged_model_ids
+
+    installed = lp.installed_model_path("qwen4-35b-a3b-q4")
+    installed.parent.mkdir(parents=True)
+    installed.write_bytes(b"weights")
+    # Without a Hermes staging marker the CLI-owned model still counts as staged.
+    assert "qwen4-35b-a3b-q4" in staged_model_ids()
+
+    def _no_download(*_a, **_k):
+        raise AssertionError("existing ~/.litert-lm model must not trigger a re-download")
+
+    monkeypatch.setattr(sup_mod.subprocess, "run", _no_download)
+    dest = sup_mod.import_model("qwen4-35b-a3b-q4")
+    assert dest.is_file()

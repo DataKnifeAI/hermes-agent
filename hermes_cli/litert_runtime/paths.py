@@ -3,6 +3,10 @@
 Wheels live under the default Hermes root (machine-scoped, shared across
 profiles). Logs join the profile log dir. Bind 18437 — llama.cpp is 18434,
 GPU/CPU vLLM (optional sibling) keep 18435/18436. Never 8000/8080.
+
+``litert-lm`` keeps its own model store under ``$HOME/.litert-lm/models`` and
+ignores ``LITERT_LM_HOME`` (import writes ``<id>/model.litertlm`` there and
+serve loads it from there), so staged/import checks look at both places.
 """
 
 from __future__ import annotations
@@ -40,7 +44,18 @@ def litert_lm_executable() -> Path:
     return venv_dir() / "bin" / "litert-lm"
 
 
+def litert_lm_home() -> Path:
+    """Where the ``litert-lm`` CLI itself keeps models/cache (``$HOME/.litert-lm``)."""
+    return Path.home() / ".litert-lm"
+
+
+def installed_model_path(model_id: str) -> Path:
+    """The copy ``litert-lm import``/``serve`` use for *model_id* (CLI-owned store)."""
+    return litert_lm_home() / "models" / model_id / "model.litertlm"
+
+
 def models_dir() -> Path:
+    """Hermes-side staging markers (symlinks pointing at the CLI's model file)."""
     return runtimes_root() / "models"
 
 
@@ -70,8 +85,8 @@ def install_log_path() -> Path:
     return hermes_logs_dir() / "litert-install.log"
 
 
-def default_base_url(port: int = LISTEN_PORT) -> str:
-    return f"http://{LOOPBACK}:{int(port)}/v1"
+def default_base_url(port: int = LISTEN_PORT, host: str = LOOPBACK) -> str:
+    return f"http://{host or LOOPBACK}:{int(port)}/v1"
 
 
 def listen_port(config: dict | None = None) -> int:

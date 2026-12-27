@@ -71,8 +71,9 @@ def _model_flow_litert(config, current_model=""):
             return
         print(f"  Importing {entry['id']}…")
         import_model(entry["id"])
-    print(f"  Starting litert-lm serve on 127.0.0.1:18437 (--backend=npu)…")
-    ensure_started(entry["id"])
+    print("  Starting litert-lm serve (TensorRT-RTX backend `npu`, set in config.json)…")
+    sup = ensure_started(entry["id"])
     persist_litert_selection(entry["id"])
+    print(f"  Serving at {sup.base_url} (pid {sup.pid or '?'})")
     print(f"Default model set to: {entry['name']} (via LiteRT-LM)")
     print("model.context_length left unset (64k tool-loop floor).")

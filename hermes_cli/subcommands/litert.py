@@ -14,7 +14,7 @@ def build_litert_parser(subparsers) -> None:
         help="Managed LiteRT-LM engine (NVIDIA RTX 30+). llama.cpp stays the default local engine.",
         description=(
             "Install an isolated LiteRT-LM venv, import one Qwen4 .litertlm, and serve "
-            "OpenAI-compatible HTTP on 127.0.0.1:18437 (--backend=npu). "
+            "OpenAI-compatible HTTP on 127.0.0.1:18437 (TensorRT-RTX backend `npu` from config.json). "
             "llama.cpp remains the beginner Local models path."
         ),
     )

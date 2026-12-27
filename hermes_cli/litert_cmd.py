@@ -32,6 +32,13 @@ def _pick_model(args) -> str:
 def cmd_status(_args) -> int:
     probe = probe_nvidia()
     rec = recommend_model(probe.vram_gb) if probe.ok else None
+    port = listen_port()
+    try:
+        from hermes_cli.config import load_config
+
+        port = listen_port(load_config())
+    except Exception:
+        pass
     endpoint = resolve_litert_endpoint()
     payload = {
         "probe": {
@@ -47,7 +54,7 @@ def cmd_status(_args) -> int:
         "endpoint": None if endpoint is None else {
             "base_url": endpoint.base_url, "model": endpoint.served_model_name, "pid": endpoint.pid,
         },
-        "port": listen_port(),
+        "port": port,
     }
     _print(json.dumps(payload, indent=2))
     if not probe.ok:
@@ -108,8 +115,7 @@ def cmd_start(args) -> int:
     mid = _pick_model(args)
     import_model(mid, python=getattr(args, "python", "") or "")
     sup = ensure_started(mid)
-    pid = sup.proc.pid if sup.proc else "?"
-    _print(f"serving {mid} at {sup.base_url} pid={pid}")
+    _print(f"serving {mid} at {sup.base_url} pid={sup.pid or '?'}")
     return 0
 
 

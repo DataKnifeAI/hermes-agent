@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from hermes_cli.litert_runtime.paths import models_dir
+from hermes_cli.litert_runtime.paths import installed_model_path, models_dir
 
 _CATALOG = Path(__file__).with_name("catalog.json")
 
@@ -49,11 +49,18 @@ def model_file(model_id: str) -> Path:
 
 
 def staged_model_ids() -> list[str]:
+    """Catalog ids whose ``.litertlm`` is on disk: Hermes marker or CLI's own store."""
     root = models_dir()
-    if not root.is_dir():
-        return []
-    present = {p.name for p in root.iterdir() if p.is_file() and p.suffix == ".litertlm"}
-    return [row["id"] for row in catalog_models() if row.get("filename") in present]
+    present = (
+        {p.name for p in root.iterdir() if p.is_file() and p.suffix == ".litertlm"}
+        if root.is_dir()
+        else set()
+    )
+    staged: list[str] = []
+    for row in catalog_models():
+        if row.get("filename") in present or installed_model_path(str(row["id"])).is_file():
+            staged.append(row["id"])
+    return staged
 
 
 def huggingface_import_argv(exe: Path, entry: dict[str, Any]) -> list[str]:

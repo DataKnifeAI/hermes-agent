@@ -15,9 +15,9 @@ from pathlib import Path
 
 from hermes_cli.litert_runtime.catalog import entry_for, huggingface_import_argv, model_file
 from hermes_cli.litert_runtime.paths import (
-    LISTEN_PORT, LOOPBACK, NVIDIA_BACKEND, default_base_url, last_error_path, listen_host,
-    listen_port, litert_lm_executable, models_dir, runtimes_root, serve_config_path,
-    server_log_path, state_path,
+    LISTEN_PORT, LOOPBACK, NVIDIA_BACKEND, default_base_url, installed_model_path, last_error_path,
+    listen_host, listen_port, litert_lm_executable, litert_lm_home, models_dir, runtimes_root,
+    serve_config_path, server_log_path, state_path,
 )
 from hermes_cli.litert_runtime.venv import install_venv, venv_ready
 
@@ -82,6 +82,8 @@ def child_env(base: dict[str, str] | None = None) -> dict[str, str]:
     from hermes_cli.local_runtime.processes import server_child_env
 
     env = server_child_env(base or os.environ)
+    # Kept for forward compatibility: litert-lm nightly currently ignores this
+    # and writes $HOME/.litert-lm/models/<id>/model.litertlm (see installed_model_path).
     env["LITERT_LM_HOME"] = str(runtimes_root())
     return env
 
@@ -97,6 +99,8 @@ def _pid_alive(pid: int) -> bool:
 
 
 def read_state() -> dict | None:
+    from hermes_cli.local_engines import _pid_identity_ok
+
     path = state_path()
     if not path.exists():
         return None
@@ -106,13 +110,17 @@ def read_state() -> dict | None:
         return None
     if not isinstance(state, dict) or not state.get("base_url"):
         return None
-    if not _pid_alive(int(state.get("pid") or 0)):
+    pid = int(state.get("pid") or 0)
+    if not _pid_alive(pid):
+        return None
+    # A state record whose process identity no longer matches is stale.
+    if state.get("create_time") is not None and not _pid_identity_ok(pid, state.get("create_time")):
         return None
     return state
 
 
 def shutdown_litert_runtime() -> None:
-    """Stop the in-process supervisor if any, then the recorded pid."""
+    """Stop the in-process supervisor if any, then a recorded server this process owns."""
     global _SUPERVISOR
     with _LOCK:
         sup = _SUPERVISOR
@@ -122,35 +130,51 @@ def shutdown_litert_runtime() -> None:
             sup.stop()
     from hermes_cli.local_engines import stop_state_pid
 
-    stop_state_pid(state_path())
+    # Teardown must never kill a server owned by another live Hermes process.
+    stop_state_pid(state_path(), respect_owner=True)
 
 
-def _stage_imported_file(filename: str, dest: Path) -> Path:
-    """Point ``dest`` at the imported ``.litertlm`` (CLI writes under LITERT_LM_HOME)."""
+def _link_staged(target: Path, dest: Path) -> Path:
+    """Link the Hermes staging marker *dest* to *target*; tolerate filesystems without symlinks."""
+    try:
+        resolved = target.resolve()
+    except OSError:
+        resolved = target
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.exists() and dest.resolve() == resolved:
+            return dest
+        dest.unlink(missing_ok=True)
+        dest.symlink_to(resolved)
+        return dest
+    except OSError:
+        # Windows without Developer Mode cannot create symlinks; the CLI's own
+        # model store ($HOME/.litert-lm/models/<id>) already makes it staged + servable.
+        logger.info("could not link staging marker %s → %s", dest, resolved)
+        return resolved
+
+
+def _stage_imported_file(model_id: str, filename: str, dest: Path) -> Path:
+    """Point the staging marker at the imported ``.litertlm`` (CLI writes under ``~/.litert-lm``)."""
     if dest.is_file() and dest.stat().st_size > 0:
         return dest
-    roots = [runtimes_root()]
-    home_cache = Path.home() / ".litert-lm"
-    if home_cache.is_dir():
-        roots.append(home_cache)
-    for root in roots:
-        if not root.is_dir():
+    candidates = [installed_model_path(model_id)]
+    for root in (runtimes_root(), litert_lm_home()):
+        if root.is_dir():
+            candidates.extend(root.rglob(filename))
+    for hit in candidates:
+        try:
+            if hit.is_file() and hit.stat().st_size > 0:
+                return _link_staged(hit, dest)
+        except OSError:
             continue
-        for hit in root.rglob(filename):
-            if not hit.is_file() or hit.stat().st_size <= 0:
-                continue
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            resolved = hit.resolve()
-            if dest.exists() and dest.resolve() == resolved:
-                return dest
-            dest.unlink(missing_ok=True)
-            dest.symlink_to(resolved)
-            return dest
-    raise RuntimeError(f"import finished but {filename} is missing under {runtimes_root()}")
+    raise RuntimeError(
+        f"import finished but {filename} is missing under {runtimes_root()} or {litert_lm_home()}"
+    )
 
 
 def import_model(model_id: str, *, python: str | None = "") -> Path:
-    """Import one catalog ``.litertlm`` into the isolated LiteRT home."""
+    """Import one catalog ``.litertlm``; reuse a CLI-owned install instead of re-downloading."""
     entry = entry_for(model_id)
     if entry is None:
         raise RuntimeError(f"unknown LiteRT catalog id {model_id!r}")
@@ -158,6 +182,9 @@ def import_model(model_id: str, *, python: str | None = "") -> Path:
     filename = str(entry["filename"])
     if dest.is_file() and dest.stat().st_size > 0:
         return dest
+    installed = installed_model_path(model_id)
+    if installed.is_file() and installed.stat().st_size > 0:
+        return _link_staged(installed, dest)
     if not venv_ready():
         install_venv(python=python)
     exe = litert_lm_executable()
@@ -175,7 +202,7 @@ def import_model(model_id: str, *, python: str | None = "") -> Path:
         )
     if proc.returncode != 0:
         raise RuntimeError(f"litert-lm import failed rc={proc.returncode} (log: {log})")
-    return _stage_imported_file(filename, dest)
+    return _stage_imported_file(model_id, filename, dest)
 
 
 class LitertSupervisor:
@@ -185,8 +212,10 @@ class LitertSupervisor:
         self.port = int(port or LISTEN_PORT)
         self.host = host or LOOPBACK
         self.backend = backend
-        self.base_url = default_base_url(self.port)
+        self.base_url = default_base_url(self.port, self.host)
         self.proc: subprocess.Popen | None = None
+        self._adopted = False
+        self._adopted_pid = 0
         self._job = None
         self._log_handle = None
         self._stopping = False
@@ -195,6 +224,49 @@ class LitertSupervisor:
         self._watchdog: threading.Thread | None = None
         self._restarts = 0
 
+    @property
+    def pid(self) -> int:
+        if self.proc is not None:
+            return self.proc.pid
+        return self._adopted_pid
+
+    @staticmethod
+    def _existing_endpoint():
+        try:
+            from hermes_cli.litert_runtime.endpoint import resolve_litert_endpoint
+
+            return resolve_litert_endpoint()
+        except Exception:
+            return None
+
+    def _stop_replaced(self, existing) -> None:
+        """Stop the recorded server serving a different model on our port (never a foreign one)."""
+        from hermes_cli.local_engines import _owner_is_live_other, stop_state_pid
+
+        path = state_path()
+        try:
+            state = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            state = None
+        served = existing.served_model_name or "another LiteRT-LM model"
+        if not isinstance(state, dict) or int(state.get("pid") or 0) != int(existing.pid):
+            raise RuntimeError(
+                f"port {self.port} is already serving {served} (pid {existing.pid}) but no Hermes "
+                "LiteRT server record owns it; stop that process first or use that model."
+            )
+        if _owner_is_live_other(state):
+            raise RuntimeError(
+                f"the LiteRT-LM server on port {self.port} ({served}) is owned by another Hermes "
+                f"process (pid {state.get('owner_pid')}); switch the model there first."
+            )
+        stop_state_pid(path)
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if self._existing_endpoint() is None:
+                return
+            time.sleep(0.25)
+        raise RuntimeError(f"LiteRT-LM server on port {self.port} did not stop in time")
+
     def start(self, timeout_s: int = READY_TIMEOUT_S) -> None:
         from hermes_cli.local_engines import stop_llama_engine
 
@@ -202,8 +274,27 @@ class LitertSupervisor:
         with self._lifecycle_lock:
             self._stopping = False
             self._stop_event.clear()
+            existing = self._existing_endpoint()
+            if existing is not None and existing.port == self.port:
+                if existing.served_model_name == self.model_id:
+                    # Already serving this model: adopt it instead of spawning a second
+                    # process (a duplicate start used to die on port bind while the old
+                    # server answered health and state got overwritten with the dead pid).
+                    self._adopted = True
+                    self._adopted_pid = int(existing.pid)
+                    self.base_url = existing.base_url
+                    logger.info("adopting running litert-lm serve pid=%s port=%s", existing.pid, self.port)
+                    return
+                self._stop_replaced(existing)
+            self._adopted = False
+            self._adopted_pid = 0
             self._spawn()
-        self._wait_health(timeout_s)
+        try:
+            self._wait_health(timeout_s)
+        except Exception:
+            self._cleanup_failed_start()
+            raise
+        self._write_state()
         self._watchdog = threading.Thread(target=self._watch, daemon=True, name="litert-supervisor")
         self._watchdog.start()
 
@@ -229,7 +320,6 @@ class LitertSupervisor:
             cwd=str(runtimes_root()), env=child_env(), start_new_session=True,
         )
         logger.info("litert-lm serve spawned pid=%s port=%s", self.proc.pid, self.port)
-        self._write_state()
 
     def _write_state(self) -> None:
         import psutil
@@ -237,18 +327,45 @@ class LitertSupervisor:
         from utils import atomic_json_write
 
         proc = psutil.Process(self.proc.pid)
+        owner = psutil.Process(os.getpid())
         payload = {
             "base_url": self.base_url, "api_key": "", "pid": proc.pid,
             "create_time": proc.create_time(), "start_time": get_process_start_time(proc.pid),
-            "executable": proc.exe(), "owner_pid": os.getpid(),
+            "executable": proc.exe(), "owner_pid": owner.pid,
+            "owner_create_time": owner.create_time(),
+            "owner_start_time": get_process_start_time(owner.pid),
             "served_model_name": self.model_id, "port": self.port,
         }
         path = state_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_json_write(path, payload, mode=0o600)
 
+    def _unlink_own_state(self) -> None:
+        """Remove the state record only when it points at this supervisor's own process."""
+        if self.proc is None:
+            return
+        path = state_path()
+        try:
+            state = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return
+        if isinstance(state, dict) and int(state.get("pid") or 0) == self.proc.pid:
+            path.unlink(missing_ok=True)
+
     def _url(self, path: str) -> str:
-        return f"http://{LOOPBACK}:{self.port}{path}"
+        return f"http://{self.host}:{self.port}{path}"
+
+    def _serves_model(self) -> bool:
+        try:
+            with urllib.request.urlopen(self._url("/v1/models"), timeout=3) as response:
+                if response.status != 200:
+                    return False
+                payload = json.loads(response.read().decode("utf-8", "replace"))
+        except (urllib.error.URLError, OSError, TimeoutError, ValueError):
+            return False
+        rows = payload.get("data") if isinstance(payload, dict) else None
+        ids = {str(row.get("id")) for row in (rows or []) if isinstance(row, dict)}
+        return self.model_id in ids
 
     def _wait_health(self, timeout_s: int) -> None:
         deadline = time.monotonic() + timeout_s
@@ -260,12 +377,34 @@ class LitertSupervisor:
                     f"litert-lm serve exited rc={self.proc.returncode} during startup "
                     f"(log: {server_log_path()})"
                 )
-            with suppress(urllib.error.URLError, OSError, TimeoutError):
-                with urllib.request.urlopen(self._url("/v1/models"), timeout=3) as response:
-                    if response.status == 200:
-                        return
+            if self._serves_model():
+                return
             time.sleep(1)
-        raise TimeoutError(f"litert-lm serve not healthy after {timeout_s}s (log: {server_log_path()})")
+        raise TimeoutError(
+            f"litert-lm serve did not list {self.model_id} on {self._url('/v1/models')} "
+            f"after {timeout_s}s (log: {server_log_path()})"
+        )
+
+    def _cleanup_failed_start(self) -> None:
+        self._stopping = True
+        self._stop_event.set()
+        try:
+            if self.proc and self.proc.poll() is None:
+                self.proc.terminate()
+                with suppress(subprocess.TimeoutExpired):
+                    self.proc.wait(timeout=15)
+                if self.proc.poll() is None:
+                    self.proc.kill()
+        finally:
+            self._unlink_own_state()
+            if self._job is not None:
+                with suppress(Exception):
+                    self._job.close()
+                self._job = None
+            if self._log_handle:
+                with suppress(Exception):
+                    self._log_handle.close()
+                self._log_handle = None
 
     def _watch(self) -> None:
         while not self._stopping:
@@ -289,6 +428,7 @@ class LitertSupervisor:
                         return
                     self._spawn()
                 self._wait_health(READY_TIMEOUT_S)
+                self._write_state()
             except Exception as exc:
                 logger.error("litert-lm serve restart failed: %s", exc)
                 write_last_error(str(exc))
@@ -305,6 +445,7 @@ class LitertSupervisor:
                     if self.proc.poll() is None:
                         self.proc.kill()
             finally:
+                self._unlink_own_state()
                 if self._job is not None:
                     with suppress(Exception):
                         self._job.close()
@@ -328,10 +469,12 @@ def ensure_started(model_id: str, *, config: dict | None = None) -> LitertSuperv
     port = listen_port(config)
     host = listen_host(config)
     with _LOCK:
-        if _SUPERVISOR is not None and _SUPERVISOR.proc and _SUPERVISOR.proc.poll() is None:
-            if _SUPERVISOR.model_id == model_id and _SUPERVISOR.port == port:
-                return _SUPERVISOR
-            _SUPERVISOR.stop()
+        sup = _SUPERVISOR
+        if sup is not None and sup.model_id == model_id and sup.port == port:
+            if sup._adopted or (sup.proc is not None and sup.proc.poll() is None):
+                return sup
+        if sup is not None:
+            sup.stop()
         _SUPERVISOR = LitertSupervisor(model_id=model_id, port=port, host=host)
     _SUPERVISOR.start()
     return _SUPERVISOR

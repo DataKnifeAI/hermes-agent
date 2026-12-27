@@ -207,9 +207,10 @@ async def standalone_lifespan(app: "FastAPI"):
             # managed-gateway teardown below; log it so the orphan is diagnosable.
             logger.warning("managed local runtime shutdown failed", exc_info=True)
         try:
-            from hermes_cli.local_engines import stop_litert_engine
+            from hermes_cli.litert_runtime.supervisor import shutdown_litert_runtime
 
-            stop_litert_engine()
+            # Respect another live Hermes owner: only stop our own / orphaned server.
+            shutdown_litert_runtime()
         except Exception:
             logger.warning("managed LiteRT runtime shutdown failed", exc_info=True)
         if desktop_owned:
