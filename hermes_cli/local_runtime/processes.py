@@ -132,6 +132,11 @@ def spawn_server(cmd, *, owned: bool = False, **kwargs) -> tuple[subprocess.Pope
         from hermes_cli.process_identity import spawn_owned
 
         return spawn_owned(cmd, purpose="llama-server", **kwargs), None
+    if not owned:
+        # owned=False means "outlive the caller": wrapping it in the kill-on-close
+        # job below would tie a detached one-shot server (`hermes litert start`)
+        # to the CLI process that spawned it. Plain Popen, no job.
+        return subprocess.Popen(cmd, **kwargs), None
     job = _WindowsJob()
     proc = None
     try:

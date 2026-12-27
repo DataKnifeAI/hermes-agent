@@ -34,7 +34,7 @@ import { foldIncludes, normalize } from '@/lib/text'
 import { formatPercentUsed, formatResetsIn } from '@/lib/usage-percent'
 import { cn } from '@/lib/utils'
 import { $customModels, addCustomModel, customModelCandidate, withCustomModels } from '@/store/custom-models'
-import { $localModelsEnabled, localModelsSelectable } from '@/store/local-models-flag'
+import { $localModelsEnabled, isLocalProvider, localModelsSelectable } from '@/store/local-models-flag'
 import {
   type LocalModelsOwner,
   runningModelDownloads,
@@ -384,7 +384,7 @@ function ModelResults({
 
   const { available, expired } = splitExpiredProviders(providers, q)
   const configured = available
-    .filter(p => (p.models ?? []).length > 0 && (localModelsShown || p.slug !== LOCAL_PROVIDER_SLUG))
+    .filter(p => (p.models ?? []).length > 0 && (localModelsShown || !isLocalProvider(p)))
     // The current provider stays on top (its row is where Enter lands); then Nous, then by name.
     .sort(
       (a, b) =>
@@ -581,8 +581,9 @@ function ModelResults({
   )
 }
 
-// The backend's provider row for staged local models (inventory.py's
-// _local_runtime_row). Downloads-in-flight attach to this group.
+// The backend's llama.cpp provider row (inventory.py's _local_runtime_row).
+// Downloads-in-flight attach to this group only; any managed local engine row
+// (llama.cpp, LiteRT-LM) is recognized by isLocalProvider for the --local gate.
 const LOCAL_PROVIDER_SLUG = 'llamacpp'
 
 // A model still downloading: visible so the user knows it's coming (and

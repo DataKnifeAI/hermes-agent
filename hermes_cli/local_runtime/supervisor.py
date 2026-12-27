@@ -266,6 +266,9 @@ class LlamaServerSupervisor:
         self._write_state()
 
     def start(self, timeout_s: int = 120) -> None:
+        from hermes_cli.local_engines import stop_litert_engine
+
+        stop_litert_engine()
         with self._lifecycle_lock:
             self._stopping = False
             self._stop_event.clear()

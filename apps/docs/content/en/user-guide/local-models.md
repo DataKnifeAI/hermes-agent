@@ -61,6 +61,39 @@ installs the pinned engine, downloads the model with live progress, starts
 the server, and makes the model your default. Models already on disk are
 offered too. Ctrl+C pauses a download; choosing the model again resumes it.
 
+## NVIDIA fast path (LiteRT-LM)
+
+llama.cpp stays the default Local Models engine (NVIDIA, AMD, Intel, and
+CPU). On Linux x86_64 or Windows x64 with an NVIDIA RTX 30-series GPU or
+newer, Hermes can also manage LiteRT-LM as a second runtime: isolated pip
+wheels (`litert-lm-nightly` + `ai-edge-litert-sdk-nvidia-nightly`), one
+Qwen4 `.litertlm` file, and an OpenAI-compatible server on `127.0.0.1:18437`
+with the TensorRT-RTX backend `npu` (set in `config.json`; the nightly CLI has
+no `--backend` flag). Hermes does not pin `model.context_length`, so the 64k
+tool-loop floor stays live. Nested config: `local_runtime.litert.enabled`,
+`local_runtime.litert.port` (18437), and `local_runtime.litert.host`
+(`127.0.0.1`).
+
+From a terminal:
+
+```text
+hermes litert status
+hermes litert use            # recommend Q4 on 24 GB, Q3 on 16 GB
+```
+
+`hermes model` → **Local NVIDIA (LiteRT-LM)** is the same flow. AMD, Intel,
+CPU-only, and older NVIDIA cards stay on Local models. `hermes doctor` reports
+GPU, venv, staged weights, and live serve — it never starts LiteRT.
+
+On Hermes builds with the pluggable local-engine seam (`agent.local_engine.
+LocalEngine` + `agent.local_engine_registry`), LiteRT-LM also registers as the
+`litert` engine (`hermes_cli/litert_runtime/engine.py`): its staged models are
+listed with the other local engines under `litert:<model>` ids, server
+start/stop, load/eject and the model import form go through the engine
+interface, and GPU sharing uses the seam's `make_room` instead of stopping
+llama.cpp. On builds without the seam the commands above and the
+`Local NVIDIA (LiteRT-LM)` provider row remain the entry points.
+
 ## How Hermes picks what to download
 
 Every model in the catalog is priced against **your machine** before you

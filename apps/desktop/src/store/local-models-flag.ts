@@ -15,7 +15,29 @@ export const $localModelsEnabled = atom<boolean>(
 )
 
 /**
- * Whether an already-advertised `llamacpp` ("Local") provider may appear in the model selectors.
+ * Provider slugs of Hermes-managed local engines. `llamacpp` is the default Local engine
+ * (inventory._local_runtime_row); `litert` is the NVIDIA RTX 30+ LiteRT-LM sibling
+ * (inventory._litert_runtime_row). Both rows also carry `source: "<engine>-runtime"`.
+ */
+export const LOCAL_PROVIDER_SLUGS = ['llamacpp', 'litert'] as const
+
+/** Whether a provider row (or a bare slug) is a Hermes-managed local engine row. */
+export const isLocalProvider = (
+  provider: { slug?: string | null; source?: string | null } | null | undefined
+): boolean => {
+  if (!provider) {
+    return false
+  }
+  const source = String(provider.source ?? '')
+  if (source === 'local-runtime' || source === 'litert-runtime') {
+    return true
+  }
+  const slug = String(provider.slug ?? '').trim().toLowerCase()
+  return (LOCAL_PROVIDER_SLUGS as readonly string[]).includes(slug)
+}
+
+/**
+ * Whether an already-advertised managed local provider may appear in the model selectors.
  *
  * `$localModelsEnabled` gates local-runtime MANAGEMENT (status polling, downloads, Settings) and is
  * Electron-only: the browser bridge never carries the `--local` launch flag. Selecting a model the
