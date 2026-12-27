@@ -85,6 +85,15 @@ hermes litert use            # recommend Q4 on 24 GB, Q3 on 16 GB
 CPU-only, and older NVIDIA cards stay on Local models. `hermes doctor` reports
 GPU, venv, staged weights, and live serve — it never starts LiteRT.
 
+On Hermes builds with the pluggable local-engine seam (`agent.local_engine.
+LocalEngine` + `agent.local_engine_registry`), LiteRT-LM also registers as the
+`litert` engine (`hermes_cli/litert_runtime/engine.py`): its staged models are
+listed with the other local engines under `litert:<model>` ids, server
+start/stop, load/eject and the model import form go through the engine
+interface, and GPU sharing uses the seam's `make_room` instead of stopping
+llama.cpp. On builds without the seam the commands above and the
+`Local NVIDIA (LiteRT-LM)` provider row remain the entry points.
+
 ## How Hermes picks what to download
 
 Every model in the catalog is priced against **your machine** before you

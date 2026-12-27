@@ -38,27 +38,35 @@ def write_last_error(message: str) -> None:
 _AGENT_MAX_NUM_TOKENS = 65_536
 
 
-def write_serve_config(*, backend: str = NVIDIA_BACKEND, model_id: str = "") -> Path:
+def write_serve_config(*, backend: str = NVIDIA_BACKEND, model_id: str = "",
+                       model_ids: list[str] | None = None) -> Path:
     """Config for ``litert-lm serve``: TensorRT-RTX (``npu``), not WebGPU/CPU.
 
     Nightly ``serve`` has no ``--backend`` / ``--preload_model`` flags; backend
     comes from this file. Extra keys such as ``model_path`` are not in the
     CLI schema. ``max_num_tokens`` is the Hermes 64k agent floor, not LiteRT's
-    256k marketing default.
+    256k marketing default. ``model_ids`` lists every servable model id (serve
+    loads the requested one from its store); ``model_id`` is the single-id form.
     """
     del backend  # GPU-only; CPU LiteRT is a later PR
+    ids: list[str] = []
+    for mid in (model_ids if model_ids is not None else ([model_id] if model_id else [])):
+        text = str(mid or "").strip()
+        if text and text not in ids:
+            ids.append(text)
     payload: dict = {
         "default": {
             "backend": NVIDIA_BACKEND,
             "max_num_tokens": _AGENT_MAX_NUM_TOKENS,
         },
     }
-    if model_id:
+    if ids:
         payload["models"] = {
-            str(model_id): {
+            mid: {
                 "backend": NVIDIA_BACKEND,
                 "max_num_tokens": _AGENT_MAX_NUM_TOKENS,
-            },
+            }
+            for mid in ids
         }
     path = serve_config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -267,10 +275,13 @@ class LitertSupervisor:
             time.sleep(0.25)
         raise RuntimeError(f"LiteRT-LM server on port {self.port} did not stop in time")
 
-    def start(self, timeout_s: int = READY_TIMEOUT_S) -> None:
+    def start(self, timeout_s: int = READY_TIMEOUT_S, *, stop_other_engines: bool = True) -> None:
         from hermes_cli.local_engines import stop_llama_engine
 
-        stop_llama_engine()
+        # Legacy one-GPU-one-server rule. On the pluggable LocalEngine seam the core
+        # GPU-share (make_room / eject) owns cross-engine hand-off instead.
+        if stop_other_engines:
+            stop_llama_engine()
         with self._lifecycle_lock:
             self._stopping = False
             self._stop_event.clear()
@@ -303,7 +314,10 @@ class LitertSupervisor:
 
         if not venv_ready():
             install_venv()
-        config_path = write_serve_config(backend=self.backend, model_id=self.model_id)
+        from hermes_cli.litert_runtime.catalog import staged_model_ids
+
+        model_ids = [self.model_id] + [mid for mid in staged_model_ids() if mid != self.model_id]
+        config_path = write_serve_config(backend=self.backend, model_ids=model_ids)
         cmd = serve_argv(
             litert_lm_executable(), host=self.host, port=self.port,
             config_path=config_path, backend=self.backend,
@@ -460,7 +474,8 @@ _LOCK = threading.Lock()
 _SUPERVISOR: LitertSupervisor | None = None
 
 
-def ensure_started(model_id: str, *, config: dict | None = None) -> LitertSupervisor:
+def ensure_started(model_id: str, *, config: dict | None = None, timeout_s: float | None = None,
+                   stop_other_engines: bool = True) -> LitertSupervisor:
     global _SUPERVISOR
     if config is None:
         from hermes_cli.config import load_config
@@ -476,5 +491,5 @@ def ensure_started(model_id: str, *, config: dict | None = None) -> LitertSuperv
         if sup is not None:
             sup.stop()
         _SUPERVISOR = LitertSupervisor(model_id=model_id, port=port, host=host)
-    _SUPERVISOR.start()
+    _SUPERVISOR.start(timeout_s or READY_TIMEOUT_S, stop_other_engines=stop_other_engines)
     return _SUPERVISOR

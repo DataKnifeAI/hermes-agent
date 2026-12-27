@@ -1266,7 +1266,16 @@ def inject_local_runtime_row(rows: list[dict], ctx: ConfigContext) -> tuple[list
 
 
 def inject_litert_runtime_row(rows: list[dict], ctx: ConfigContext) -> tuple[list[dict], dict | None]:
-    """Add the managed LiteRT-LM row when a ``.litertlm`` is staged on an RTX 30+ GPU."""
+    """Add the managed LiteRT-LM row when a ``.litertlm`` is staged on an RTX 30+ GPU.
+
+    On a Hermes build with the pluggable local-engine seam, LiteRT registers as a
+    ``LocalEngine`` (models addressed ``litert:<catalog id>``) instead of a provider row.
+    """
+    from hermes_cli.litert_runtime import engine as litert_engine
+
+    if litert_engine.seam_available():
+        litert_engine.register_in_tree()
+        return rows, None
     if _litert_runtime_excluded(ctx):
         return rows, None
     from hermes_cli.litert_runtime.probe import host_supported, nvidia_driver_present

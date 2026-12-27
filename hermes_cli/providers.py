@@ -674,6 +674,11 @@ def _has_staged_litert_models() -> bool:
 
 def _litert_pdef() -> Optional[ProviderDef]:
     """Admit ``litert`` when the managed serve is up or a ``.litertlm`` is staged."""
+    from hermes_cli.litert_runtime import engine as litert_engine
+
+    if litert_engine.seam_available():
+        # Pluggable LocalEngine seam owns LiteRT (engine models are ``litert:<id>``).
+        return None
     try:
         from hermes_cli.config import load_config_readonly
         from hermes_cli.litert_runtime.endpoint import resolve_litert_endpoint
